@@ -2,11 +2,14 @@
 #include "ui_qvoptionsdialog.h"
 #include "qvapplication.h"
 #include "qvshortcutdialog.h"
+#include "settingsmanager.h"
 #include <QColorDialog>
 #include <QPalette>
 #include <QScreen>
 #include <QMessageBox>
+#include <QFileDialog>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QWindow>
 
 #include <QDebug>
@@ -24,6 +27,12 @@ QVOptionsDialog::QVOptionsDialog(QWidget *parent) :
 
     connect(ui->categoryList, &QListWidget::currentRowChanged, this, [this](int currentRow) { ui->stackedWidget->setCurrentIndex(currentRow); });
     connect(ui->buttonBox, &QDialogButtonBox::clicked, this, &QVOptionsDialog::buttonBoxClicked);
+
+    exportButton = ui->buttonBox->addButton(tr("Export..."), QDialogButtonBox::ActionRole);
+    importButton = ui->buttonBox->addButton(tr("Import..."), QDialogButtonBox::ActionRole);
+    connect(exportButton, &QPushButton::clicked, this, &QVOptionsDialog::exportSettingsClicked);
+    connect(importButton, &QPushButton::clicked, this, &QVOptionsDialog::importSettingsClicked);
+
     connect(ui->shortcutsTable, &QTableWidget::cellDoubleClicked, this, &QVOptionsDialog::shortcutCellDoubleClicked);
     connect(ui->bgColorCheckbox, &QCheckBox::checkStateChanged, this, &QVOptionsDialog::bgColorCheckboxCheckStateChanged);
     connect(ui->mainMenuIconsCheckbox, &QCheckBox::checkStateChanged, this, [this](Qt::CheckState state) { restartNotifyForCheckbox("mainmenuicons", state); });
@@ -483,6 +492,48 @@ void QVOptionsDialog::buttonBoxClicked(QAbstractButton *button)
         syncShortcuts(true);
         syncFormats(true);
     }
+}
+
+void QVOptionsDialog::exportSettingsClicked()
+{
+    const QString defaultDir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    QString filePath = QFileDialog::getSaveFileName(this, tr("Export Settings"),
+        QDir(defaultDir).filePath("qView-settings.ini"), tr("Settings files (*.ini)"));
+    if (filePath.isEmpty())
+        return;
+
+    // Flush pending edits so what's on screen is what gets written
+    saveSettings();
+
+    if (!SettingsManager::exportToFile(filePath))
+        QMessageBox::critical(this, tr("Export Settings"), tr("Could not write to the selected file."));
+}
+
+void QVOptionsDialog::importSettingsClicked()
+{
+    const QString defaultDir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    QString filePath = QFileDialog::getOpenFileName(this, tr("Import Settings"),
+        defaultDir, tr("Settings files (*.ini)"));
+    if (filePath.isEmpty())
+        return;
+
+    if (QMessageBox::warning(this, tr("Import Settings"),
+            tr("This will replace all current settings and shortcuts. Continue?"),
+            QMessageBox::Ok | QMessageBox::Cancel) != QMessageBox::Ok)
+        return;
+
+    if (!SettingsManager::importFromFile(filePath))
+    {
+        QMessageBox::critical(this, tr("Import Settings"), tr("Could not read the selected file."));
+        return;
+    }
+
+    // Discard unsaved edits and reload every control from the newly written settings
+    transientSettings.clear();
+    syncSettings();
+    syncShortcuts();
+    syncFormats();
+    updateButtonBox();
 }
 
 void QVOptionsDialog::updateButtonBox()

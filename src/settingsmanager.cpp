@@ -181,6 +181,56 @@ void SettingsManager::copyFromOfficial()
     }
 }
 
+// Only these groups are portable between machines. Deliberately excludes window
+// geometry, session state, and the recent files list.
+static const QStringList transferableGroups = {"options", "shortcuts"};
+
+static bool isTransferableKey(const QString &key)
+{
+    return transferableGroups.contains(key.section('/', 0, 0));
+}
+
+bool SettingsManager::exportToFile(const QString &filePath)
+{
+    QSettings src{};
+    QSettings dst{filePath, QSettings::IniFormat};
+
+    dst.clear();
+    for (const QString &key : src.allKeys())
+    {
+        if (!isTransferableKey(key))
+            continue;
+        dst.setValue(key, src.value(key));
+    }
+    dst.sync();
+
+    return dst.status() == QSettings::NoError;
+}
+
+bool SettingsManager::importFromFile(const QString &filePath)
+{
+    QSettings src{filePath, QSettings::IniFormat};
+    if (src.status() != QSettings::NoError)
+        return false;
+
+    QSettings dst{};
+
+    // Wipe first so keys absent from the file fall back to defaults rather than
+    // lingering from the previous configuration
+    for (const QString &group : transferableGroups)
+        dst.remove(group);
+
+    for (const QString &key : src.allKeys())
+    {
+        if (!isTransferableKey(key))
+            continue;
+        dst.setValue(key, src.value(key));
+    }
+    dst.sync();
+
+    return dst.status() == QSettings::NoError;
+}
+
 void SettingsManager::initializeSettingsLibrary()
 {
     // Window

@@ -90,6 +90,52 @@ void QVGraphicsView::paintEvent(QPaintEvent *event)
     QGraphicsView::paintEvent(event);
 }
 
+void QVGraphicsView::drawBackground(QPainter *painter, const QRectF &rect)
+{
+    QGraphicsView::drawBackground(painter, rect);
+
+    if (!checkerboardBackground || !getCurrentFileDetails().isPixmapLoaded)
+        return;
+
+    // No point drawing a checkerboard that will be completely covered by an opaque image
+    if (!imageCore.getLoadedPixmap().hasAlphaChannel())
+        return;
+
+    const qreal dpr = devicePixelRatioF();
+    if (checkerboardTile.isNull() || !qFuzzyCompare(checkerboardTile.devicePixelRatio(), dpr))
+        checkerboardTile = createCheckerboardTile(dpr);
+
+    // Bounding box of the image in viewport coordinates
+    const QRect contentRect = mapFromScene(loadedPixmapItem->sceneBoundingRect()).boundingRect();
+
+    // Anchor the pattern to the center of the image so it doesn't walk around while zooming
+    const QSizeF tileSize = checkerboardTile.deviceIndependentSize();
+    const QPointF brushOrigin = contentRect.center() - QPointF(tileSize.width(), tileSize.height()) / 2.0;
+
+    painter->save();
+    // Drop the scene transform so the squares stay a fixed size on screen regardless of zoom
+    painter->resetTransform();
+    painter->setBrushOrigin(brushOrigin);
+    painter->fillRect(contentRect, QBrush(checkerboardTile));
+    painter->restore();
+}
+
+QPixmap QVGraphicsView::createCheckerboardTile(const qreal devicePixelRatio)
+{
+    // Matches nomacs geometry (16x16 tile of 8x8 squares), slightly toned down from pure white
+    const int gridSize = 8;
+    const QColor lightColor = QColor(0xF7, 0xF7, 0xF7);
+    const QColor darkColor = QColor(0xE1, 0xE1, 0xE1);
+
+    QPixmap tile(QSize(gridSize * 2, gridSize * 2) * devicePixelRatio);
+    tile.setDevicePixelRatio(devicePixelRatio);
+    QPainter tilePainter(&tile);
+    tilePainter.fillRect(QRect(0, 0, gridSize * 2, gridSize * 2), lightColor);
+    tilePainter.fillRect(QRect(0, 0, gridSize, gridSize), darkColor);
+    tilePainter.fillRect(QRect(gridSize, gridSize, gridSize, gridSize), darkColor);
+    return tile;
+}
+
 void QVGraphicsView::dropEvent(QDropEvent *event)
 {
     QGraphicsView::dropEvent(event);
@@ -1200,6 +1246,9 @@ void QVGraphicsView::settingsUpdated(const bool isInitialLoad)
 
     //scaling two
     expensiveScalingAboveWindowSize = settingsManager.getBoolean("scalingtwoenabled");
+
+    //checkerboard background
+    checkerboardBackground = settingsManager.getBoolean("checkerboardbackground");
 
     //smooth scaling limit
     smoothScalingLimit = settingsManager.getBoolean("smoothscalinglimitenabled") ? std::optional(settingsManager.getInteger("smoothscalinglimitpercent") / 100.0) : std::nullopt;

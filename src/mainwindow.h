@@ -221,7 +221,6 @@ private:
     QVInfoDialog *info;
 
     QColor customBackgroundColor;
-    bool checkerboardBackground {false};
     bool menuBarEnabled {false};
 
     QJsonObject sessionStateToLoad;

@@ -297,41 +297,16 @@ void MainWindow::paintEvent(QPaintEvent *event)
 
     if (viewportRect.isValid())
     {
-        if (checkerboardBackground && getIsPixmapLoaded())
-        {
-            const int gridSize = 16;
-            const QColor darkColor = QColorConstants::DarkGray;
-            const QColor lightColor = QColorConstants::LightGray;
-            const int numHorizontalSquares = (viewportRect.width() + (gridSize - 1)) / gridSize;
-            const int numVerticalSquares = (viewportRect.height() + (gridSize - 1)) / gridSize;
-            for (int iY = 0; iY < numVerticalSquares; iY++)
-            {
-                for (int iX = 0; iX < numHorizontalSquares; iX++)
-                {
-                    const bool isDarkSquare = (iX % 2) != (iY % 2);
-                    painter.fillRect(
-                        viewportRect.x() + (iX * gridSize),
-                        viewportRect.y() + (iY * gridSize),
-                        gridSize,
-                        gridSize,
-                        isDarkSquare ? darkColor : lightColor
-                    );
-                }
-            }
-        }
-        else
-        {
-            const QColor &backgroundColor = customBackgroundColor.isValid() ? customBackgroundColor : painter.background().color();
-            painter.fillRect(viewportRect, backgroundColor);
+        const QColor &backgroundColor = customBackgroundColor.isValid() ? customBackgroundColor : painter.background().color();
+        painter.fillRect(viewportRect, backgroundColor);
 
-            if (getCurrentFileDetails().errorData.has_value())
-            {
-                const QVImageCore::ErrorData &errorData = getCurrentFileDetails().errorData.value();
-                const QString errorMessage = tr("Error occurred opening\n%3\n%2 (Error %1)").arg(QString::number(errorData.errorNum), errorData.errorString, getCurrentFileDetails().fileInfo.fileName());
-                painter.setFont(font());
-                painter.setPen(Qv::getPerceivedBrightness(backgroundColor) > 0.5 ? QColorConstants::Black : QColorConstants::White);
-                painter.drawText(viewportRect, errorMessage, QTextOption(Qt::AlignCenter));
-            }
+        if (getCurrentFileDetails().errorData.has_value())
+        {
+            const QVImageCore::ErrorData &errorData = getCurrentFileDetails().errorData.value();
+            const QString errorMessage = tr("Error occurred opening\n%3\n%2 (Error %1)").arg(QString::number(errorData.errorNum), errorData.errorString, getCurrentFileDetails().fileInfo.fileName());
+            painter.setFont(font());
+            painter.setPen(Qv::getPerceivedBrightness(backgroundColor) > 0.5 ? QColorConstants::Black : QColorConstants::White);
+            painter.drawText(viewportRect, errorMessage, QTextOption(Qt::AlignCenter));
         }
     }
 }
@@ -386,9 +361,6 @@ void MainWindow::settingsUpdated()
 
     //bgcolor
     customBackgroundColor = settingsManager.getBoolean("bgcolorenabled") ? QColor(settingsManager.getString("bgcolor")) : QColor();
-
-    //checkerboardbackground
-    checkerboardBackground = settingsManager.getBoolean("checkerboardbackground");
 
     // menubarenabled
     menuBarEnabled = settingsManager.getBoolean("menubarenabled");

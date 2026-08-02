@@ -41,6 +41,10 @@ public:
 
     static void copyFromOfficial();
 
+    static bool exportToFile(const QString &filePath);
+
+    static bool importFromFile(const QString &filePath);
+
 signals:
     void settingsUpdated();
 

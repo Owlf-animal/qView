@@ -114,6 +114,10 @@ protected:
 
     void paintEvent(QPaintEvent *event) override;
 
+    void drawBackground(QPainter *painter, const QRectF &rect) override;
+
+    static QPixmap createCheckerboardTile(const qreal devicePixelRatio);
+
     void dropEvent(QDropEvent *event) override;
 
     void dragEnterEvent(QDragEnterEvent *event) override;
@@ -194,6 +198,8 @@ private slots:
 private:
     QGraphicsPixmapItem *loadedPixmapItem;
 
+    bool checkerboardBackground {false};
+    QPixmap checkerboardTile;
     Qv::SmoothScalingMode smoothScalingMode {Qv::SmoothScalingMode::Disabled};
     std::optional<qreal> smoothScalingLimit;
     bool expensiveScalingAboveWindowSize {false};

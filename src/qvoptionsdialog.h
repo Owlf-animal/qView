@@ -9,6 +9,7 @@
 #include <QComboBox>
 #include <QSpinBox>
 #include <QTableWidget>
+#include <QPushButton>
 
 namespace Ui {
 class QVOptionsDialog;
@@ -72,6 +73,8 @@ private slots:
     void shortcutCellDoubleClicked(int row, int column);
 
     void buttonBoxClicked(QAbstractButton *button);
+    void exportSettingsClicked();
+    void importSettingsClicked();
 
     void bgColorCheckboxCheckStateChanged(Qt::CheckState state);
 
@@ -95,6 +98,9 @@ private slots:
 
 private:
     Ui::QVOptionsDialog *ui;
+
+    QPushButton *exportButton;
+    QPushButton *importButton;
 
     QHash<QString, QVariant> transientSettings;
 
