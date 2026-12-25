@@ -513,7 +513,7 @@ void MainWindow::paintEvent(QPaintEvent *event)
 
     if (viewportRect.isValid())
     {
-        if (checkerboardBackground && getIsPixmapLoaded())
+        if (checkerboardBackground && !checkerboardImageOnly && getIsPixmapLoaded())
         {
             const int gridSize = 16;
             const QColor darkColor = QColor(204, 204, 204);
@@ -605,6 +605,7 @@ void MainWindow::settingsUpdated()
 
     //checkerboardbackground
     checkerboardBackground = settingsManager.getBoolean("checkerboardbackground");
+    checkerboardImageOnly = settingsManager.getBoolean("checkerboardimageonly");
 
     // menubarenabled
     menuBarEnabled = settingsManager.getBoolean("menubarenabled");

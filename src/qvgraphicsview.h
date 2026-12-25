@@ -127,6 +127,8 @@ protected:
 
     void paintEvent(QPaintEvent *event) override;
 
+    void drawBackground(QPainter *painter, const QRectF &rect) override;
+
     void dropEvent(QDropEvent *event) override;
 
     void dragEnterEvent(QDragEnterEvent *event) override;
@@ -214,6 +216,7 @@ private:
     int fitOverscan {0};
     bool zoomToCursor {true};
     bool useOneToOnePixelSizing {true};
+    bool drawCheckerboardBehindImage {false};
     bool constrainImagePosition {true};
     bool constrainToCenterWhenSmaller {true};
     bool disableDelayedConstraint {false};

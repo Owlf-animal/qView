@@ -95,6 +95,40 @@ void QVGraphicsView::paintEvent(QPaintEvent *event)
     QGraphicsView::paintEvent(event);
 }
 
+void QVGraphicsView::drawBackground(QPainter *painter, const QRectF &rect)
+{
+    Q_UNUSED(rect);
+
+    // MainWindow paints the regular background, this only adds a checkerboard behind the image itself
+    if (!drawCheckerboardBehindImage || !getCurrentFileDetails().isPixmapLoaded || !loadedPixmapItem->pixmap().hasAlpha())
+        return;
+
+    painter->save();
+
+    // Work in physical pixels so that the edges line up exactly with those of the image. With
+    // fractional display scaling, logical pixels would leave a thin line sticking out.
+    const QRect imageRect = painter->deviceTransform().mapRect(loadedPixmapItem->sceneBoundingRect()).toRect();
+    painter->resetTransform();
+    const QRect viewRect = painter->deviceTransform().mapRect(QRectF(viewport()->rect())).toRect();
+    const QRect visibleRect = imageRect.intersected(viewRect);
+    painter->setWorldTransform(painter->deviceTransform().inverted());
+
+    // Squares keep a constant size on screen and are anchored to the image so they move along with it
+    const int gridSize = qRound(16 * devicePixelRatioF());
+    painter->setClipRect(visibleRect);
+    painter->fillRect(visibleRect, QColorConstants::White);
+    for (int iY = (visibleRect.top() - imageRect.top()) / gridSize; imageRect.top() + (iY * gridSize) <= visibleRect.bottom(); iY++)
+    {
+        for (int iX = (visibleRect.left() - imageRect.left()) / gridSize; imageRect.left() + (iX * gridSize) <= visibleRect.right(); iX++)
+        {
+            if ((iX % 2) != (iY % 2))
+                painter->fillRect(imageRect.left() + (iX * gridSize), imageRect.top() + (iY * gridSize), gridSize, gridSize, QColor(204, 204, 204));
+        }
+    }
+
+    painter->restore();
+}
+
 void QVGraphicsView::dropEvent(QDropEvent *event)
 {
     QGraphicsView::dropEvent(event);
@@ -1319,6 +1353,10 @@ void QVGraphicsView::settingsUpdated(const bool isInitialLoad)
 
     //one-to-one pixel sizing
     useOneToOnePixelSizing = settingsManager.getBoolean("onetoonepixelsizing");
+
+    //checkerboard limited to the image
+    drawCheckerboardBehindImage = settingsManager.getBoolean("checkerboardbackground") && settingsManager.getBoolean("checkerboardimageonly");
+    viewport()->update();
 
     //constrained positioning
     constrainImagePosition = settingsManager.getBoolean("constrainimageposition");

@@ -256,6 +256,7 @@ private:
 
     QColor customBackgroundColor;
     bool checkerboardBackground {false};
+    bool checkerboardImageOnly {false};
     bool menuBarEnabled {false};
 
     QJsonObject sessionStateToLoad;

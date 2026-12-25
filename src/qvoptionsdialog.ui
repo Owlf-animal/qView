@@ -129,11 +129,22 @@
            </widget>
           </item>
           <item row="1" column="1">
-           <widget class="QCheckBox" name="checkerboardBackgroundCheckbox">
-            <property name="text">
-             <string>Checkerboard when image loaded</string>
-            </property>
-           </widget>
+           <layout class="QVBoxLayout" name="checkerboardLayout">
+            <item>
+             <widget class="QCheckBox" name="checkerboardBackgroundCheckbox">
+              <property name="text">
+               <string>Checkerboard when image loaded</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QCheckBox" name="checkerboardImageOnlyCheckbox">
+              <property name="text">
+               <string>Checkerboard only behind the image</string>
+              </property>
+             </widget>
+            </item>
+           </layout>
           </item>
           <item row="2" column="1">
            <spacer name="horizontalSpacer_12">

@@ -714,6 +714,10 @@ No write permission or file is read-only.</source>
         <translation>加载图片时显示棋盘格</translation>
     </message>
     <message>
+        <source>Checkerboard only behind the image</source>
+        <translation>棋盘格只显示在图片范围内</translation>
+    </message>
+    <message>
         <source>Changes the amount of information displayed in the titlebar</source>
         <translation>标题栏显示信息</translation>
     </message>

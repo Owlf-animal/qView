@@ -54,6 +54,7 @@ QVOptionsDialog::QVOptionsDialog(QWidget *parent) :
     connect(ui->buttonBox, &QDialogButtonBox::clicked, this, &QVOptionsDialog::buttonBoxClicked);
     connect(ui->shortcutsTable, &QTableWidget::cellDoubleClicked, this, &QVOptionsDialog::shortcutCellDoubleClicked);
     connect(ui->bgColorCheckbox, &QCheckBox::checkStateChanged, this, &QVOptionsDialog::bgColorCheckboxCheckStateChanged);
+    connect(ui->checkerboardBackgroundCheckbox, &QCheckBox::toggled, ui->checkerboardImageOnlyCheckbox, &QWidget::setEnabled);
     connect(ui->mainMenuIconsCheckbox, &QCheckBox::checkStateChanged, this, [this](Qt::CheckState state) { restartNotifyForCheckbox("mainmenuicons", state); });
     connect(ui->contextMenuIconsCheckbox, &QCheckBox::checkStateChanged, this, [this](Qt::CheckState state) { restartNotifyForCheckbox("contextmenuicons", state); });
     connect(ui->submenuIconsCheckbox, &QCheckBox::checkStateChanged, this, [this](Qt::CheckState state) { restartNotifyForCheckbox("submenuicons", state); });
@@ -208,6 +209,9 @@ void QVOptionsDialog::syncSettings(bool defaults, bool makeConnections)
     connect(ui->bgColorButton, &QPushButton::clicked, this, &QVOptionsDialog::bgColorButtonClicked);
     // checkerboardbackground
     syncCheckbox(ui->checkerboardBackgroundCheckbox, "checkerboardbackground", defaults, makeConnections);
+    ui->checkerboardImageOnlyCheckbox->setEnabled(ui->checkerboardBackgroundCheckbox->isChecked());
+    // checkerboardimageonly
+    syncCheckbox(ui->checkerboardImageOnlyCheckbox, "checkerboardimageonly", defaults, makeConnections);
     // titlebarmode
     syncComboBox(ui->titlebarComboBox, "titlebarmode", defaults, makeConnections);
     // customtitlebartext
