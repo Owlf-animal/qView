@@ -248,6 +248,7 @@ void SettingsManager::initializeSettingsLibrary()
     settingsLibrary.insert("constraincentersmallimage", {true, {}});
     settingsLibrary.insert("disabledelayedconstraint", {false, {}});
     settingsLibrary.insert("originalsizeastoggle", {false, {}});
+    settingsLibrary.insert("autoplaymultipage", {false, {}});
     settingsLibrary.insert("colorspaceconversion", enumSetting(Qv::ColorSpaceConversion::AutoDetect));
     // Miscellaneous
     settingsLibrary.insert("language", {"system", {}});

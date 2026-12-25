@@ -259,7 +259,11 @@ MainWindow::MainWindow(QWidget *parent, const QJsonObject &windowSessionState) :
     // Connect graphicsview signals
     connect(graphicsView, &QVGraphicsView::fileChanged, this, &MainWindow::fileChanged);
     connect(&graphicsView->getLoadedMovie(), &QVMovie::frameChanged, this, [this](const int frameNumber) {
-        if (info->isVisible())
+        if (!info->isVisible())
+            return;
+        if (getCurrentFileDetails().isMultiFrameImage)
+            refreshProperties();
+        else
             info->setFrameInfo(graphicsView->getLoadedMovie().frameCount(), frameNumber);
     });
     connect(graphicsView, &QVGraphicsView::zoomLevelChanged, this, &MainWindow::zoomLevelChanged);

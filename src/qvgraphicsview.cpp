@@ -39,6 +39,8 @@ QVGraphicsView::QVGraphicsView(QWidget *parent) : QGraphicsView(parent)
         });
 
     connect(&imageCore, &QVImageCore::pixmapChanged, this, &QVGraphicsView::pixmapChanged);
+    connect(&imageCore, &QVImageCore::pageSizeChanging, this, &QVGraphicsView::beforeLoad);
+    connect(&imageCore, &QVImageCore::pageSizeChanged, this, &QVGraphicsView::pageSizeChanged);
     connect(&imageCore, &QVImageCore::fileChanging, this, &QVGraphicsView::beforeLoad);
     connect(&imageCore, &QVImageCore::fileChanged, this, &QVGraphicsView::postLoad);
     connect(&imageCore, &QVImageCore::sortParametersChanged, this, [this]{emit sortParametersChanged();});
@@ -953,6 +955,17 @@ void QVGraphicsView::removeExpensiveScaling()
 void QVGraphicsView::pixmapChanged()
 {
     loadedPixmapItem->setPixmap(imageCore.getLoadedPixmap());
+
+    if (isExpensiveScalingRequested())
+        applyExpensiveScaling();
+}
+
+void QVGraphicsView::pageSizeChanged()
+{
+    // Same as after loading a file, except that the chosen zoom is kept while going through pages
+    removeExpensiveScaling();
+    matchContentCenter(lastImageContentRect);
+    fitOrConstrainImage();
 
     if (isExpensiveScalingRequested())
         applyExpensiveScaling();

@@ -36,8 +36,21 @@ QVImageCore::QVImageCore(QObject *parent) : QObject(parent)
 
     connect(&loadedMovie, &QVMovie::updated, this, [this]() {
         sourceImage = loadedMovie.currentImage();
+        // Unlike the frames of an animation, the pages of a multi-page image can differ in size
+        const bool isSizeChanging = currentFileDetails.isMultiFrameImage && sourceImage.size() != currentFileDetails.loadedPixmapSize;
+        if (isSizeChanging)
+            emit pageSizeChanging();
         updateLoadedPixmap();
-        emit pixmapChanged();
+        if (currentFileDetails.isMultiFrameImage)
+        {
+            currentFileDetails.frameNumber = loadedMovie.currentFrameNumber();
+            currentFileDetails.baseImageSize = loadedPixmap.size();
+            currentFileDetails.loadedPixmapSize = loadedPixmap.size();
+        }
+        if (isSizeChanging)
+            emit pageSizeChanged();
+        else
+            emit pixmapChanged();
     });
 
     connect(&imageLoader, &QVImageLoader::imageReady, this,
@@ -198,7 +211,15 @@ void QVImageCore::loadPixmap(const ReadData &readData)
             loadedMovie.setFileName(currentFileDetails.fileInfo.absoluteFilePath());
         }
 
-        if (!readData.isMultiFrameImage && loadedMovie.isValid() && loadedMovie.frameCount() != 1)
+        // Icon formats hold one picture in several sizes and the best one is already loaded, so
+        // only play the ones that hold separate pages (e.g. TIFF). Pages can be huge, so read
+        // them again every time instead of keeping all of them in memory.
+        const QByteArray format = loadedMovie.format();
+        const bool isMultiPage = readData.isMultiFrameImage && format != "ico" && format != "icns" && format != "cur";
+        if (isMultiPage)
+            loadedMovie.setCacheMode(QVMovie::CacheNone);
+
+        if ((!readData.isMultiFrameImage || (isMultiPage && autoPlayMultiPage)) && loadedMovie.isValid() && loadedMovie.frameCount() != 1)
             loadedMovie.start();
     }
 
@@ -584,7 +605,13 @@ void QVImageCore::settingsUpdated()
     Qv::ColorSpaceConversion oldColorSpaceConversion = colorSpaceConversion;
     colorSpaceConversion = settingsManager.getEnum<Qv::ColorSpaceConversion>("colorspaceconversion");
 
-    if (colorSpaceConversion != oldColorSpaceConversion && currentFileDetails.isPixmapLoaded && !loadInProgress)
+    //multi-page auto play
+    const bool oldAutoPlayMultiPage = autoPlayMultiPage;
+    autoPlayMultiPage = settingsManager.getBoolean("autoplaymultipage");
+    const bool needsReload = colorSpaceConversion != oldColorSpaceConversion ||
+        (autoPlayMultiPage != oldAutoPlayMultiPage && currentFileDetails.isMultiFrameImage);
+
+    if (needsReload && currentFileDetails.isPixmapLoaded && !loadInProgress)
     {
         const auto initialFrameNumber = currentFileDetails.isMultiFrameImage ? std::optional(currentFileDetails.frameNumber) : std::nullopt;
         loadFile(currentFileDetails.fileInfo.absoluteFilePath(), false, {}, false, initialFrameNumber);

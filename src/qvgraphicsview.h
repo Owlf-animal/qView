@@ -202,6 +202,8 @@ protected:
 private slots:
     void pixmapChanged();
 
+    void pageSizeChanged();
+
     void beforeLoad();
 
     void postLoad();

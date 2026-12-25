@@ -894,6 +894,10 @@ No write permission or file is read-only.</source>
         <translation>颜色空间转换：</translation>
     </message>
     <message>
+        <source>Auto-play multi-page images</source>
+        <translation>自动循环播放多页图片</translation>
+    </message>
+    <message>
         <source>Language:</source>
         <translation>语言:</translation>
     </message>

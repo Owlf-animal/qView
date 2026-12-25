@@ -75,6 +75,10 @@ public:
 signals:
     void pixmapChanged();
 
+    void pageSizeChanging();
+
+    void pageSizeChanged();
+
     void fileChanging();
 
     void fileChanged();
@@ -107,6 +111,7 @@ private:
 
     Qv::PreloadMode preloadingMode {Qv::PreloadMode::Adjacent};
     Qv::ColorSpaceConversion colorSpaceConversion {Qv::ColorSpaceConversion::AutoDetect};
+    bool autoPlayMultiPage {false};
 
     int largestDimension {1920};
 

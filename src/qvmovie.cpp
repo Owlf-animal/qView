@@ -173,6 +173,10 @@ QFrameInfo QVMoviePrivate::infoForFrame(int frameNumber)
     const bool supportsAnimation = reader->supportsOption(QImageIOHandler::Animation);
     const int stopAtFrame = supportsAnimation ? -1 : frameCount();
 
+    // Pages can each have their own orientation, which is also respected when loading a single one
+    if (!supportsAnimation)
+        reader->setAutoTransform(true);
+
     // For an animated image format, QImageIOHandler::nextImageDelay() should
     // provide the time to wait until showing the next frame; but multi-frame
     // formats are not expected to provide this value, so use 1000 ms by default.
@@ -276,7 +280,8 @@ bool QVMoviePrivate::next()
                 return false;
             }
             // End of first iteration. Initialize play counter
-            playCounter = reader->loopCount();
+            // Multi-page formats have no notion of looping, so keep going until told otherwise
+            playCounter = reader->supportsOption(QImageIOHandler::Animation) ? reader->loopCount() : -1;
             isFirstIteration = false;
         }
         // Loop as appropriate
