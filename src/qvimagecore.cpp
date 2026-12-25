@@ -13,15 +13,44 @@
 #include <QGuiApplication>
 #include <QScreen>
 
+static int findFileIndex(const QVFileEnumerator::CompatibleFileList &files, const QFileInfo &fileInfo)
+{
+    const QString targetPath = fileInfo.absoluteFilePath().normalized(QString::NormalizationForm_D);
+    for (int i = 0; i < files.length(); i++)
+    {
+        // Compare absoluteFilePath first because it's way faster, but double-check with
+        // QFileInfo::operator== because it respects file system case sensitivity rules
+        const QString candidatePath = files[i].absoluteFilePath.normalized(QString::NormalizationForm_D);
+        if (candidatePath.compare(targetPath, Qt::CaseInsensitive) == 0 &&
+            QFileInfo(files[i].absoluteFilePath) == fileInfo)
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
 QVImageCore::QVImageCore(QObject *parent) : QObject(parent)
 {
     QImageReader::setAllocationLimit(8192); // 8 GiB
 
-    connect(&loadedMovie, &QVMovie::updated, this, [this](QRect rect){
-        QImage movieImage = loadedMovie.currentImage();
-        handleColorSpaceConversion(movieImage, currentFileDetails.targetColorSpace);
-        loadedPixmap = QPixmap::fromImage(std::move(movieImage));
-        emit animatedFrameChanged(rect);
+    connect(&loadedMovie, &QVMovie::updated, this, [this]() {
+        sourceImage = loadedMovie.currentImage();
+        // Unlike the frames of an animation, the pages of a multi-page image can differ in size
+        const bool isSizeChanging = currentFileDetails.isMultiFrameImage && sourceImage.size() != currentFileDetails.loadedPixmapSize;
+        if (isSizeChanging)
+            emit pageSizeChanging();
+        updateLoadedPixmap();
+        if (currentFileDetails.isMultiFrameImage)
+        {
+            currentFileDetails.frameNumber = loadedMovie.currentFrameNumber();
+            currentFileDetails.baseImageSize = loadedPixmap.size();
+            currentFileDetails.loadedPixmapSize = loadedPixmap.size();
+        }
+        if (isSizeChanging)
+            emit pageSizeChanged();
+        else
+            emit pixmapChanged();
     });
 
     connect(&imageLoader, &QVImageLoader::imageReady, this,
@@ -74,7 +103,7 @@ QVImageCore::QVImageCore(QObject *parent) : QObject(parent)
     settingsUpdated();
 }
 
-void QVImageCore::loadFile(const QString &fileName, const bool isReloading, const QString &baseDir, const bool debouncePreloading)
+void QVImageCore::loadFile(const QString &fileName, const bool isReloading, const QString &baseDir, const bool debouncePreloading, const std::optional<int> initialFrameNumber)
 {
     QString adjustedFileName = fileName;
 
@@ -114,7 +143,9 @@ void QVImageCore::loadFile(const QString &fileName, const bool isReloading, cons
     preloadDebounceTimer.stop();
     loadInProgress = true;
     pendingLoadDebouncesPreloading = debouncePreloading;
-    pendingLoadRequestId = imageLoader.requestImage(absolutePath, isReloading);
+    pendingLoadRequestId = imageLoader.requestImage(absolutePath, isReloading, initialFrameNumber);
+    if (debouncePreloading)
+        imageLoader.setDesiredImages({{absolutePath, 0}});
 }
 
 void QVImageCore::loadPixmap(const ReadData &readData)
@@ -149,32 +180,48 @@ void QVImageCore::loadPixmap(const ReadData &readData)
         return;
     }
 
-    QImage readImage = readData.image;
-    const QColorSpace targetColorSpace = getTargetColorSpace();
-    handleColorSpaceConversion(readImage, targetColorSpace);
-    loadedPixmap = QPixmap::fromImage(std::move(readImage));
+    sourceImage = readData.image;
+    currentFileDetails.targetColorSpace = getTargetColorSpace();
+    updateLoadedPixmap();
 
     // Set file details
     currentFileDetails.isPixmapLoaded = true;
     currentFileDetails.baseImageSize = readData.intrinsicSize.isValid() ? readData.intrinsicSize : loadedPixmap.size();
     currentFileDetails.loadedPixmapSize = loadedPixmap.size();
-    currentFileDetails.targetColorSpace = targetColorSpace;
+
+    currentFileDetails.isMultiFrameImage = readData.isMultiFrameImage;
+    currentFileDetails.frameCount = readData.frameCount;
+    currentFileDetails.frameNumber = readData.frameNumber;
 
     // Animation detection
     loadedMovie.stop();
+    loadedMovie.setFileName("");
     loadedMovie.setFormat("");
     loadedMovie.setCacheMode(QVMovie::CacheAll);
-    loadedMovie.setFileName(currentFileDetails.fileInfo.absoluteFilePath());
-
-    // APNG workaround
-    if (loadedMovie.format() == "png")
+    const QString suffix = currentFileDetails.fileInfo.suffix().toLower();
+    const bool disableAnimation = suffix == "svg" || suffix == "svgz";
+    if (!disableAnimation)
     {
-        loadedMovie.setFormat("apng");
         loadedMovie.setFileName(currentFileDetails.fileInfo.absoluteFilePath());
-    }
 
-    if (!readData.isMultiFrameImage && loadedMovie.isValid() && loadedMovie.frameCount() != 1)
-        loadedMovie.start();
+        // APNG workaround
+        if (loadedMovie.format() == "png")
+        {
+            loadedMovie.setFormat("apng");
+            loadedMovie.setFileName(currentFileDetails.fileInfo.absoluteFilePath());
+        }
+
+        // Icon formats hold one picture in several sizes and the best one is already loaded, so
+        // only play the ones that hold separate pages (e.g. TIFF). Pages can be huge, so read
+        // them again every time instead of keeping all of them in memory.
+        const QByteArray format = loadedMovie.format();
+        const bool isMultiPage = readData.isMultiFrameImage && format != "ico" && format != "icns" && format != "cur";
+        if (isMultiPage)
+            loadedMovie.setCacheMode(QVMovie::CacheNone);
+
+        if ((!readData.isMultiFrameImage || (isMultiPage && autoPlayMultiPage)) && loadedMovie.isValid() && loadedMovie.frameCount() != 1)
+            loadedMovie.start();
+    }
 
     currentFileDetails.isMovieLoaded = loadedMovie.state() == QVMovie::Running;
 
@@ -207,6 +254,7 @@ void QVImageCore::closeImage(const bool stayInDir)
 
 void QVImageCore::loadEmptyPixmap()
 {
+    sourceImage = QImage();
     loadedPixmap = QPixmap();
     loadedMovie.stop();
     loadedMovie.setFileName("");
@@ -250,6 +298,24 @@ QVImageCore::GoToFileResult QVImageCore::goToFile(const Qv::GoToFileMode mode, c
     {
         newIndex = 0;
         searchDirection = 1;
+        break;
+    }
+    case Qv::GoToFileMode::JumpBack:
+    case Qv::GoToFileMode::JumpForward:
+    {
+        const int distance = qBound(5, qvApp->getSettingsManager().getInteger("jumpdistance"), 250);
+        searchDirection = mode == Qv::GoToFileMode::JumpBack ? -1 : 1;
+        const int lastIndex = static_cast<int>(fileList.size()) - 1;
+        const bool atBoundary = searchDirection < 0 ? newIndex == 0 : newIndex == lastIndex;
+        if (atBoundary)
+        {
+            if (fileEnumerator.getIsLoopFoldersEnabled())
+                newIndex = searchDirection < 0 ? lastIndex : 0;
+            else
+                result.reachedEnd = true;
+        }
+        else
+            newIndex = qBound(0, newIndex + searchDirection * distance, lastIndex);
         break;
     }
     case Qv::GoToFileMode::Previous:
@@ -311,7 +377,21 @@ QVImageCore::GoToFileResult QVImageCore::goToFile(const Qv::GoToFileMode mode, c
     if (shouldRetryFolderInfoUpdate)
         updateFolderInfo();
 
-    loadFile(nextImageFilePath, false, {}, mode == Qv::GoToFileMode::Random);
+    const bool debouncePreloading =
+        mode == Qv::GoToFileMode::Random ||
+        mode == Qv::GoToFileMode::JumpBack ||
+        mode == Qv::GoToFileMode::JumpForward;
+    loadFile(nextImageFilePath, false, {}, debouncePreloading);
+
+    // Replenish lookahead immediately, while the requested image is loading
+    // or being delivered from cache. Keep displayed-file details unchanged.
+    if (!debouncePreloading)
+    {
+        if (shouldRetryFolderInfoUpdate)
+            newIndex = findFileIndex(fileList, QFileInfo(nextImageFilePath));
+
+        imageLoader.setDesiredImages(getDesiredImages(nextImageFilePath, newIndex, true));
+    }
 
     return result;
 }
@@ -336,17 +416,12 @@ void QVImageCore::updateFolderInfo(QString dirPath)
     currentFileDetails.updateLoadedIndexInFolder();
 }
 
-QList<QVImageLoader::DesiredImage> QVImageCore::getDesiredImages(const bool includePreloads) const
+QList<QVImageLoader::DesiredImage> QVImageCore::getDesiredImages(const QString &targetPath, const int loadedIndex, const bool includePreloads) const
 {
-    const QString absoluteTargetPath = currentFileDetails.fileInfo.absoluteFilePath();
-    QList<QVImageLoader::DesiredImage> desiredImages {{absoluteTargetPath, 0}};
+    QList<QVImageLoader::DesiredImage> desiredImages {{targetPath, 0}};
 
     const auto &fileList = currentFileDetails.folderFileInfoList;
-    if (!includePreloads || fileList.isEmpty() || preloadingMode == Qv::PreloadMode::Disabled)
-        return desiredImages;
-
-    const int loadedIndex = currentFileDetails.loadedIndexInFolder;
-    if (loadedIndex == -1)
+    if (!includePreloads || loadedIndex == -1 || preloadingMode == Qv::PreloadMode::Disabled)
         return desiredImages;
 
     const int preloadDistance = preloadingMode == Qv::PreloadMode::Extended ? 3 : 1;
@@ -386,7 +461,28 @@ void QVImageCore::refreshDesiredImages(const bool includePreloads)
         return;
     }
 
-    imageLoader.setDesiredImages(getDesiredImages(includePreloads));
+    imageLoader.setDesiredImages(getDesiredImages(targetFilePath, currentFileDetails.loadedIndexInFolder, includePreloads));
+}
+
+void QVImageCore::refreshDisplayColorSpace()
+{
+    if (sourceImage.isNull() || colorSpaceConversion != Qv::ColorSpaceConversion::AutoDetect)
+        return;
+
+    const QColorSpace targetColorSpace = getTargetColorSpace();
+    if (targetColorSpace == currentFileDetails.targetColorSpace)
+        return;
+
+    currentFileDetails.targetColorSpace = targetColorSpace;
+    updateLoadedPixmap();
+    emit pixmapChanged();
+}
+
+void QVImageCore::updateLoadedPixmap()
+{
+    QImage image = sourceImage;
+    handleColorSpaceConversion(image, currentFileDetails.targetColorSpace);
+    loadedPixmap = QPixmap::fromImage(std::move(image));
 }
 
 QColorSpace QVImageCore::getTargetColorSpace() const
@@ -432,25 +528,43 @@ void QVImageCore::handleColorSpaceConversion(QImage &image, const QColorSpace &t
         image.convertToColorSpace(targetColorSpace);
 }
 
-void QVImageCore::jumpToNextFrame()
+void QVImageCore::jumpToImageFrame(const int direction)
 {
-    if (!currentFileDetails.isMovieLoaded)
+    if (loadInProgress)
         return;
 
-    loadedMovie.setPaused(true);
-    loadedMovie.jumpToNextFrame();
+    const int count = currentFileDetails.frameCount;
+    const int frame = (currentFileDetails.frameNumber + direction + count) % count;
+    loadFile(currentFileDetails.fileInfo.absoluteFilePath(), false, {}, false, frame);
+}
+
+void QVImageCore::jumpToNextFrame()
+{
+    if (currentFileDetails.isMovieLoaded)
+    {
+        loadedMovie.setPaused(true);
+        loadedMovie.jumpToNextFrame();
+    }
+    else if (currentFileDetails.isMultiFrameImage)
+    {
+        jumpToImageFrame(1);
+    }
 }
 
 void QVImageCore::jumpToPreviousFrame()
 {
-    if (!currentFileDetails.isMovieLoaded)
-        return;
-
-    loadedMovie.setPaused(true);
-    int frameNumber = loadedMovie.currentFrameNumber() - 1;
-    if (frameNumber < 0)
-        frameNumber = loadedMovie.frameCount() - 1;
-    loadedMovie.jumpToFrame(frameNumber);
+    if (currentFileDetails.isMovieLoaded)
+    {
+        loadedMovie.setPaused(true);
+        int frameNumber = loadedMovie.currentFrameNumber() - 1;
+        if (frameNumber < 0)
+            frameNumber = loadedMovie.frameCount() - 1;
+        loadedMovie.jumpToFrame(frameNumber);
+    }
+    else if (currentFileDetails.isMultiFrameImage)
+    {
+        jumpToImageFrame(-1);
+    }
 }
 
 void QVImageCore::setPaused(bool desiredState)
@@ -465,21 +579,13 @@ void QVImageCore::setSpeed(int desiredSpeed)
         loadedMovie.setSpeed(std::clamp(desiredSpeed, 0, 1000));
 }
 
-QPixmap QVImageCore::scaleExpensively(const QSizeF desiredSize)
+QPixmap QVImageCore::scaleExpensively(const QSize size)
 {
     if (!currentFileDetails.isPixmapLoaded)
         return QPixmap();
 
-    // If we are really close to the original size, just return the original
-    if (abs(desiredSize.width() - loadedPixmap.width()) < 1 &&
-        abs(desiredSize.height() - loadedPixmap.height()) < 1)
-    {
+    if (loadedPixmap.size() == size)
         return loadedPixmap;
-    }
-
-    QSize size = desiredSize.toSize();
-    size.rwidth() = qMax(size.width(), 1);
-    size.rheight() = qMax(size.height(), 1);
 
     return loadedPixmap.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
 }
@@ -499,26 +605,24 @@ void QVImageCore::settingsUpdated()
     Qv::ColorSpaceConversion oldColorSpaceConversion = colorSpaceConversion;
     colorSpaceConversion = settingsManager.getEnum<Qv::ColorSpaceConversion>("colorspaceconversion");
 
-    if (colorSpaceConversion != oldColorSpaceConversion && currentFileDetails.isPixmapLoaded && !loadInProgress)
-        loadFile(currentFileDetails.fileInfo.absoluteFilePath());
+    //multi-page auto play
+    const bool oldAutoPlayMultiPage = autoPlayMultiPage;
+    autoPlayMultiPage = settingsManager.getBoolean("autoplaymultipage");
+    const bool needsReload = colorSpaceConversion != oldColorSpaceConversion ||
+        (autoPlayMultiPage != oldAutoPlayMultiPage && currentFileDetails.isMultiFrameImage);
+
+    if (needsReload && currentFileDetails.isPixmapLoaded && !loadInProgress)
+    {
+        const auto initialFrameNumber = currentFileDetails.isMultiFrameImage ? std::optional(currentFileDetails.frameNumber) : std::nullopt;
+        loadFile(currentFileDetails.fileInfo.absoluteFilePath(), false, {}, false, initialFrameNumber);
+    }
     else
+    {
         refreshDesiredImages(!preloadDebounceTimer.isActive());
+    }
 }
 
 void QVImageCore::FileDetails::updateLoadedIndexInFolder()
 {
-    const QString targetPath = fileInfo.absoluteFilePath().normalized(QString::NormalizationForm_D);
-    for (int i = 0; i < folderFileInfoList.length(); i++)
-    {
-        // Compare absoluteFilePath first because it's way faster, but double-check with
-        // QFileInfo::operator== because it respects file system case sensitivity rules
-        QString candidatePath = folderFileInfoList[i].absoluteFilePath.normalized(QString::NormalizationForm_D);
-        if (candidatePath.compare(targetPath, Qt::CaseInsensitive) == 0 &&
-            QFileInfo(folderFileInfoList[i].absoluteFilePath) == fileInfo)
-        {
-            loadedIndexInFolder = i;
-            return;
-        }
-    }
-    loadedIndexInFolder = -1;
+    loadedIndexInFolder = findFileIndex(folderFileInfoList, fileInfo);
 }

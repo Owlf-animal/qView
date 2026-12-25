@@ -12,6 +12,7 @@
 #include <QMimeData>
 #include <QDir>
 #include <QTimer>
+#include <QScopedPointer>
 #include <QFileInfo>
 
 class MainWindow;
@@ -23,15 +24,26 @@ class QVGraphicsView : public QGraphicsView
 public:
     QVGraphicsView(QWidget *parent = nullptr);
 
+#ifdef COCOA_LOADED
+    void beginTouchDrag(Qt::KeyboardModifiers modifiers);
+    void updateTouchDrag(const QPoint delta);
+    void endTouchDrag();
+    void showTouchContextMenu(const QPoint position);
+#endif
+
     struct SwipeData
     {
         int totalDelta;
         bool triggeredAction;
     };
 
+    bool executeDoubleClickAction(const QPoint position, Qt::KeyboardModifiers modifiers);
+
+    bool isNavigationRegion(const QPoint position, Qt::KeyboardModifiers modifiers) const;
+
     QMimeData* getMimeData() const;
     void loadMimeData(const QMimeData *mimeData);
-    void loadFile(const QString &fileName, const QString &baseDir = "");
+    void loadFile(const QString &fileName, const QString &baseDir = "", std::optional<int> initialFrameNumber = {});
 
     void reloadFile();
 
@@ -46,8 +58,8 @@ public:
     const std::optional<Qv::CalculatedZoomMode> &getCalculatedZoomMode() const;
     void setCalculatedZoomMode(const std::optional<Qv::CalculatedZoomMode> &value, const bool isNavigating = false, const std::optional<QPoint> &mousePos = {});
 
-    bool getNavigationResetsZoom() const { return navigationResetsZoom; }
-    void setNavigationResetsZoom(const bool value);
+    bool getStickyZoom() const { return stickyZoom; }
+    void setStickyZoom(const bool value);
 
     Qv::SortMode getSortMode() const { return imageCore.getSortMode(); }
     void setSortMode(const Qv::SortMode mode) { imageCore.setSortMode(mode); }
@@ -91,6 +103,7 @@ public:
 
     const QVImageCore::FileDetails& getCurrentFileDetails() const { return imageCore.getCurrentFileDetails(); }
     const QVMovie& getLoadedMovie() const { return imageCore.getLoadedMovie(); }
+    void refreshDisplayColorSpace() { imageCore.refreshDisplayColorSpace(); }
     bool hasFileOrPendingLoad() const { return imageCore.hasFileOrPendingLoad(); }
     qreal getZoomLevel() const { return zoomLevel; }
 
@@ -105,7 +118,7 @@ signals:
 
     void calculatedZoomModeChanged();
 
-    void navigationResetsZoomChanged();
+    void stickyZoomChanged();
 
     void sortParametersChanged();
 
@@ -115,8 +128,6 @@ protected:
     void paintEvent(QPaintEvent *event) override;
 
     void drawBackground(QPainter *painter, const QRectF &rect) override;
-
-    static QPixmap createCheckerboardTile(const qreal devicePixelRatio);
 
     void dropEvent(QDropEvent *event) override;
 
@@ -189,7 +200,9 @@ protected:
     MainWindow* getMainWindow() const;
 
 private slots:
-    void animatedFrameChanged(QRect rect);
+    void pixmapChanged();
+
+    void pageSizeChanged();
 
     void beforeLoad();
 
@@ -198,8 +211,6 @@ private slots:
 private:
     QGraphicsPixmapItem *loadedPixmapItem;
 
-    bool checkerboardBackground {false};
-    QPixmap checkerboardTile;
     Qv::SmoothScalingMode smoothScalingMode {Qv::SmoothScalingMode::Disabled};
     std::optional<qreal> smoothScalingLimit;
     bool expensiveScalingAboveWindowSize {false};
@@ -207,6 +218,7 @@ private:
     int fitOverscan {0};
     bool zoomToCursor {true};
     bool useOneToOnePixelSizing {true};
+    bool drawCheckerboardBehindImage {false};
     bool constrainImagePosition {true};
     bool constrainToCenterWhenSmaller {true};
     bool disableDelayedConstraint {false};
@@ -230,8 +242,8 @@ private:
     bool scrollActionCooldown {false};
 
     std::optional<Qv::CalculatedZoomMode> calculatedZoomMode;
-    bool globalNavigationResetsZoom {true};
-    bool navigationResetsZoom {true};
+    bool globalStickyZoom {false};
+    bool stickyZoom {false};
     bool loadIsFromSessionRestore {false};
     qreal zoomLevel {1.0};
     qreal appliedDpiAdjustment {1.0};
@@ -251,8 +263,9 @@ private:
     ScrollHelper *scrollHelper;
     AxisLocker scrollAxisLocker;
     Qt::MouseButton pressedMouseButton {Qt::MouseButton::NoButton};
-    Qt::KeyboardModifiers mousePressModifiers {Qt::KeyboardModifier::NoModifier};
+    Qv::ViewportDragAction activeDragAction {Qv::ViewportDragAction::None};
     bool isDelayingDrag {false};
+    bool isTouchDragActive {false};
     bool isLastMousePosDubious {false};
     bool isSystemWindowDragActive {false};
     QPoint lastMousePos;
@@ -262,11 +275,17 @@ private:
     QList<QKeySequence> navPrevShortcuts;
     QList<QKeySequence> navNextShortcuts;
     QList<QKeySequence> navRandomShortcuts;
+    QList<QKeySequence> navJumpBackShortcuts;
+    QList<QKeySequence> navJumpForwardShortcuts;
     QElapsedTimer lastTurboNav;
     QElapsedTimer lastTurboNavKeyPress;
     int turboNavInterval {0};
 
     const int startDragDistance {3};
+#ifdef COCOA_LOADED
+    // Destroy the native bridge before the view's members and QWidget base.
+    QScopedPointer<QObject> touchDragBridge;
+#endif
 };
 Q_DECLARE_METATYPE(QVGraphicsView::SwipeData)
 #endif // QVGRAPHICSVIEW_H

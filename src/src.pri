@@ -1,3 +1,13 @@
+# Qt SVG supplies the SVG image-format plugin used by QImageReader.
+QT += core gui network widgets svg
+linux:QT += dbus
+
+# Reserve 4 MiB of stack for deeply nested script evaluation
+win32 {
+    msvc: QMAKE_LFLAGS += /STACK:4194304
+    mingw: QMAKE_LFLAGS += -Wl,--stack,4194304
+}
+
 SOURCES += \
     $$PWD/main.cpp \
     $$PWD/mainwindow.cpp \
@@ -23,6 +33,8 @@ SOURCES += \
     $$PWD/settingsmanager.cpp \
     $$PWD/shortcutmanager.cpp \
     $$PWD/simplefonticonengine.cpp \
+    $$PWD/qvscriptrunner.cpp \
+    $$PWD/simpscript.cpp \
     $$PWD/updatechecker.cpp
 
 macx:!CONFIG(NO_COCOA):SOURCES += $$PWD/qvcocoafunctions.mm
@@ -48,12 +60,15 @@ HEADERS += \
     $$PWD/qvshortcutdialog.h \
     $$PWD/qvwindows11style.h \
     $$PWD/actionmanager.h \
+    $$PWD/customcommand.h \
     $$PWD/axislocker.h \
     $$PWD/logicalpixelfitter.h \
     $$PWD/scrollhelper.h \
     $$PWD/settingsmanager.h \
     $$PWD/shortcutmanager.h \
     $$PWD/simplefonticonengine.h \
+    $$PWD/qvscriptrunner.h \
+    $$PWD/simpscript.h \
     $$PWD/updatechecker.h
 
 macx:!CONFIG(NO_COCOA):HEADERS += $$PWD/qvcocoafunctions.h

@@ -14,37 +14,37 @@ jobs:
       matrix:
         include:
           - runner: 'ubuntu-22.04'
-            qtVersion: '6.11.1'
+            qtVersion: '6.12.1'
             qtModules: 'qtimageformats'
             osSuffix: '_x86_64'
             buildArch: 'X64'
             zipArtifact: false
           - runner: 'ubuntu-24.04-arm'
-            qtVersion: '6.11.1'
+            qtVersion: '6.12.1'
             qtModules: 'qtimageformats'
             osSuffix: '_aarch64'
             buildArch: 'Arm64'
             zipArtifact: false
-          - runner: 'macos-26'
-            qtVersion: '6.11.1'
+          - runner: 'xcode-27'
+            qtVersion: '6.12.1'
             qtModules: 'qtimageformats'
             buildArch: 'Universal'
             zipArtifact: false
-          - runner: 'macos-15'
-            qtVersion: '6.7.3'
-            osSuffix: '_legacy'
-            qtModules: 'qtimageformats'
-            buildArch: 'Universal'
-            zipArtifact: false
+          # - runner: 'macos-15'
+          #   qtVersion: '6.7.3'
+          #   osSuffix: '_legacy'
+          #   qtModules: 'qtimageformats'
+          #   buildArch: 'Universal'
+          #   zipArtifact: false
           - runner: 'windows-2022'
-            qtVersion: '6.11.1'
+            qtVersion: '6.12.1'
             qtArch: 'win64_msvc2022_64'
             osSuffix: '_64'
             qtModules: 'qtimageformats'
             buildArch: 'X64'
             zipArtifact: true
           - runner: 'windows-2022'
-            qtVersion: '6.11.1'
+            qtVersion: '6.12.1'
             qtArch: 'win64_msvc2022_arm64_cross_compiled'
             osSuffix: '_arm64'
             qtModules: 'qtimageformats'
@@ -65,7 +65,7 @@ jobs:
           echo "buildNumString=$buildNum" >> $GITHUB_ENV
 
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Install Qt
         uses: jdpurcell/install-qt-action@v5
@@ -112,6 +112,8 @@ jobs:
           APPLE_ID_PASS: ${{ secrets.APPLE_ID_PASS }}
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
           if ($IsWindows) {
             & dist/scripts/windeployqt.ps1 ${{ env.buildNumString }}
           } elseif ($IsMacOS) {
@@ -126,4 +128,5 @@ jobs:
         with:
           name: qView-JDP-${{ env.buildNumString }}-${{ runner.os }}${{ matrix.osSuffix }}.zip
           path: bin
+          if-no-files-found: error
           archive: ${{ matrix.zipArtifact }}

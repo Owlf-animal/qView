@@ -2,17 +2,42 @@
 #include "ui_qvoptionsdialog.h"
 #include "qvapplication.h"
 #include "qvshortcutdialog.h"
-#include "settingsmanager.h"
+#include "customcommand.h"
+#include "simpscript.h"
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QGroupBox>
+#include <QHeaderView>
+#include <QMenu>
+#include <QPlainTextEdit>
+#include <QProcess>
+#include <QRegularExpression>
 #include <QColorDialog>
 #include <QPalette>
 #include <QScreen>
 #include <QMessageBox>
-#include <QFileDialog>
 #include <QSettings>
-#include <QStandardPaths>
+#include <QSyntaxHighlighter>
 #include <QWindow>
 
 #include <QDebug>
+
+namespace
+{
+QSyntaxHighlighter *createScriptHighlighter(QPlainTextEdit *editor);
+
+QTableWidget *createCommandsTable(QWidget *parent);
+
+void restoreDialogSize(QDialog &dialog, const QSize &savedSize)
+{
+    if (savedSize.isEmpty())
+        return;
+
+    const auto *parent = dialog.parentWidget();
+    const auto *screen = parent ? parent->screen() : dialog.screen();
+    dialog.resize(screen ? savedSize.boundedTo(screen->availableGeometry().size()) : savedSize);
+}
+}
 
 QVOptionsDialog::QVOptionsDialog(QWidget *parent) :
     QDialog(parent),
@@ -27,14 +52,9 @@ QVOptionsDialog::QVOptionsDialog(QWidget *parent) :
 
     connect(ui->categoryList, &QListWidget::currentRowChanged, this, [this](int currentRow) { ui->stackedWidget->setCurrentIndex(currentRow); });
     connect(ui->buttonBox, &QDialogButtonBox::clicked, this, &QVOptionsDialog::buttonBoxClicked);
-
-    exportButton = ui->buttonBox->addButton(tr("Export..."), QDialogButtonBox::ActionRole);
-    importButton = ui->buttonBox->addButton(tr("Import..."), QDialogButtonBox::ActionRole);
-    connect(exportButton, &QPushButton::clicked, this, &QVOptionsDialog::exportSettingsClicked);
-    connect(importButton, &QPushButton::clicked, this, &QVOptionsDialog::importSettingsClicked);
-
     connect(ui->shortcutsTable, &QTableWidget::cellDoubleClicked, this, &QVOptionsDialog::shortcutCellDoubleClicked);
     connect(ui->bgColorCheckbox, &QCheckBox::checkStateChanged, this, &QVOptionsDialog::bgColorCheckboxCheckStateChanged);
+    connect(ui->checkerboardBackgroundCheckbox, &QCheckBox::toggled, ui->checkerboardImageOnlyCheckbox, &QWidget::setEnabled);
     connect(ui->mainMenuIconsCheckbox, &QCheckBox::checkStateChanged, this, [this](Qt::CheckState state) { restartNotifyForCheckbox("mainmenuicons", state); });
     connect(ui->contextMenuIconsCheckbox, &QCheckBox::checkStateChanged, this, [this](Qt::CheckState state) { restartNotifyForCheckbox("contextmenuicons", state); });
     connect(ui->submenuIconsCheckbox, &QCheckBox::checkStateChanged, this, [this](Qt::CheckState state) { restartNotifyForCheckbox("submenuicons", state); });
@@ -51,6 +71,7 @@ QVOptionsDialog::QVOptionsDialog(QWidget *parent) :
 
     QSettings settings;
 
+    setupCommandsPage();
     customizePalette();
     populateCategories(settings.value("optionstab", 1).toInt());
     populateComboBoxes();
@@ -64,6 +85,7 @@ QVOptionsDialog::QVOptionsDialog(QWidget *parent) :
         setWindowTitle(tr("Preferences"));
 #else
     setWindowModality(Qt::WindowModal);
+    restoreDialogSize(*this, settings.value("optionssize").toSize());
 #endif
 
     // Platform specific settings
@@ -101,9 +123,12 @@ QVOptionsDialog::~QVOptionsDialog()
 
 void QVOptionsDialog::done(int r)
 {
-    // Save window geometry
     QSettings settings;
+#ifdef Q_OS_MACOS
     settings.setValue("optionsgeometry", saveGeometry());
+#else
+    settings.setValue("optionssize", size());
+#endif
     settings.setValue("optionstab", ui->categoryList->currentRow());
 
     QDialog::done(r);
@@ -152,6 +177,7 @@ void QVOptionsDialog::saveSettings()
         settings.setValue(key, value);
     }
 
+    settings.setValue(CustomCommand::settingKey, transientCommands);
     settings.setValue("disabledfileextensions", Qv::setToList(transientDisabledFileExtensions).join(';'));
 
     settings.endGroup();
@@ -183,6 +209,9 @@ void QVOptionsDialog::syncSettings(bool defaults, bool makeConnections)
     connect(ui->bgColorButton, &QPushButton::clicked, this, &QVOptionsDialog::bgColorButtonClicked);
     // checkerboardbackground
     syncCheckbox(ui->checkerboardBackgroundCheckbox, "checkerboardbackground", defaults, makeConnections);
+    ui->checkerboardImageOnlyCheckbox->setEnabled(ui->checkerboardBackgroundCheckbox->isChecked());
+    // checkerboardimageonly
+    syncCheckbox(ui->checkerboardImageOnlyCheckbox, "checkerboardimageonly", defaults, makeConnections);
     // titlebarmode
     syncComboBox(ui->titlebarComboBox, "titlebarmode", defaults, makeConnections);
     // customtitlebartext
@@ -238,8 +267,8 @@ void QVOptionsDialog::syncSettings(bool defaults, bool makeConnections)
     syncSpinBox(ui->fitZoomLimitSpinBox, "fitzoomlimitpercent", defaults, makeConnections);
     // fitoverscan
     syncSpinBox(ui->fitOverscanSpinBox, "fitoverscan", defaults, makeConnections);
-    // navresetszoom
-    syncCheckbox(ui->navResetsZoomCheckbox, "navresetszoom", defaults, makeConnections);
+    // stickyzoom
+    syncCheckbox(ui->stickyZoomCheckbox, "stickyzoom", defaults, makeConnections);
     // constrainimageposition
     syncCheckbox(ui->constrainImagePositionCheckbox, "constrainimageposition", defaults, makeConnections);
     constrainImagePositionCheckboxCheckStateChanged(ui->constrainImagePositionCheckbox->checkState());
@@ -249,6 +278,8 @@ void QVOptionsDialog::syncSettings(bool defaults, bool makeConnections)
     syncCheckbox(ui->originalSizeAsToggleCheckbox, "originalsizeastoggle", defaults, makeConnections);
     // colorspaceconversion
     syncComboBox(ui->colorSpaceConversionComboBox, "colorspaceconversion", defaults, makeConnections);
+    // autoplaymultipage
+    syncCheckbox(ui->autoPlayMultiPageCheckbox, "autoplaymultipage", defaults, makeConnections);
     // language
     syncComboBox(ui->langComboBox, "language", defaults, makeConnections);
     // sortmode
@@ -257,6 +288,8 @@ void QVOptionsDialog::syncSettings(bool defaults, bool makeConnections)
     syncRadioButtons({ui->descendingRadioButton0, ui->descendingRadioButton1}, "sortdescending", defaults, makeConnections);
     // preloadingmode
     syncComboBox(ui->preloadingComboBox, "preloadingmode", defaults, makeConnections);
+    // jumpdistance
+    syncSpinBox(ui->jumpDistanceSpinBox, "jumpdistance", defaults, makeConnections);
     // navspeed
     syncSpinBox(ui->navSpeedSpinBox, "navspeed", defaults, makeConnections);
     // loopfolders
@@ -349,7 +382,14 @@ void QVOptionsDialog::syncComboBox(QComboBox *comboBox, const QString &key, bool
 
 void QVOptionsDialog::syncSpinBox(QSpinBox *spinBox, const QString &key, bool defaults, bool makeConnection)
 {
-    auto val = qvApp->getSettingsManager().getInteger(key, defaults);
+    const auto &settings = qvApp->getSettingsManager();
+    if (makeConnection)
+    {
+        if (const auto range = settings.getSettings().value(key).numericRange)
+            spinBox->setRange(static_cast<int>(range->first), static_cast<int>(range->second));
+    }
+
+    const auto val = settings.getInteger(key, defaults);
     spinBox->setValue(val);
     transientSettings.insert(key, val);
 
@@ -363,7 +403,14 @@ void QVOptionsDialog::syncSpinBox(QSpinBox *spinBox, const QString &key, bool de
 
 void QVOptionsDialog::syncDoubleSpinBox(QDoubleSpinBox *doubleSpinBox, const QString &key, bool defaults, bool makeConnection)
 {
-    auto val = qvApp->getSettingsManager().getDouble(key, defaults);
+    const auto &settings = qvApp->getSettingsManager();
+    if (makeConnection)
+    {
+        if (const auto range = settings.getSettings().value(key).numericRange)
+            doubleSpinBox->setRange(range->first, range->second);
+    }
+
+    const auto val = settings.getDouble(key, defaults);
     doubleSpinBox->setValue(val);
     transientSettings.insert(key, val);
 
@@ -433,12 +480,15 @@ void QVOptionsDialog::updateShortcutsTable()
 void QVOptionsDialog::shortcutCellDoubleClicked(int row, int column)
 {
     Q_UNUSED(column)
-    auto getTransientShortcutCallback = [this](int index) {
-        return transientShortcuts.value(index);
-    };
-    auto *shortcutDialog = new QVShortcutDialog(row, getTransientShortcutCallback, this);
-    connect(shortcutDialog, &QVShortcutDialog::shortcutsListChanged, this, [this](int index, const QStringList &stringListShortcuts) {
-        transientShortcuts.replace(index, stringListShortcuts);
+    const auto &shortcut = qvApp->getShortcutManager().getShortcutsList().at(row);
+    auto *shortcutDialog = new QVShortcutDialog(
+        transientShortcuts.at(row),
+        &shortcut.defaultShortcuts,
+        [this, row](const QKeySequence &sequence) { return findShortcutConflict(sequence, row, -1); },
+        this
+    );
+    connect(shortcutDialog, &QVShortcutDialog::shortcutsListChanged, this, [this, row](const QStringList &shortcuts) {
+        transientShortcuts.replace(row, shortcuts);
         updateShortcutsTable();
     });
     shortcutDialog->open();
@@ -489,51 +539,11 @@ void QVOptionsDialog::buttonBoxClicked(QAbstractButton *button)
     else if (role == QDialogButtonBox::ResetRole)
     {
         syncSettings(true);
+        transientCommands.clear();
+        updateCommandsTable();
         syncShortcuts(true);
         syncFormats(true);
     }
-}
-
-void QVOptionsDialog::exportSettingsClicked()
-{
-    const QString defaultDir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-    QString filePath = QFileDialog::getSaveFileName(this, tr("Export Settings"),
-        QDir(defaultDir).filePath("qView-settings.ini"), tr("Settings files (*.ini)"));
-    if (filePath.isEmpty())
-        return;
-
-    // Flush pending edits so what's on screen is what gets written
-    saveSettings();
-
-    if (!SettingsManager::exportToFile(filePath))
-        QMessageBox::critical(this, tr("Export Settings"), tr("Could not write to the selected file."));
-}
-
-void QVOptionsDialog::importSettingsClicked()
-{
-    const QString defaultDir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-    QString filePath = QFileDialog::getOpenFileName(this, tr("Import Settings"),
-        defaultDir, tr("Settings files (*.ini)"));
-    if (filePath.isEmpty())
-        return;
-
-    if (QMessageBox::warning(this, tr("Import Settings"),
-            tr("This will replace all current settings and shortcuts. Continue?"),
-            QMessageBox::Ok | QMessageBox::Cancel) != QMessageBox::Ok)
-        return;
-
-    if (!SettingsManager::importFromFile(filePath))
-    {
-        QMessageBox::critical(this, tr("Import Settings"), tr("Could not read the selected file."));
-        return;
-    }
-
-    // Discard unsaved edits and reload every control from the newly written settings
-    transientSettings.clear();
-    syncSettings();
-    syncShortcuts();
-    syncFormats();
-    updateButtonBox();
 }
 
 void QVOptionsDialog::updateButtonBox()
@@ -566,6 +576,9 @@ void QVOptionsDialog::updateButtonBox()
         anyUnsaved |= transientValue != savedValue;
         anyNonDefault |= transientValue != defaultValue;
     }
+
+    anyUnsaved |= transientCommands != qvApp->getSettingsManager().getSetting(CustomCommand::settingKey).toList();
+    anyNonDefault |= !transientCommands.isEmpty();
 
     // formats
     anyUnsaved |= transientDisabledFileExtensions != qvApp->getDisabledFileExtensions();
@@ -678,6 +691,7 @@ void QVOptionsDialog::populateCategories(int selectedRow)
     addItem(Qv::MaterialIcon::Keyboard, tr("Shortcuts"));
     addItem(Qv::MaterialIcon::Mouse, tr("Mouse"));
     addItem(Qv::MaterialIcon::Extension, tr("Formats"));
+    addItem(Qv::MaterialIcon::Terminal, tr("Commands"));
     ui->categoryList->setCurrentRow(selectedRow);
     ui->categoryList->setFixedWidth(ui->categoryList->sizeHintForColumn(0) + ui->categoryList->frameWidth() + listRightPadding);
 }
@@ -903,4 +917,409 @@ void QVOptionsDialog::populateComboBoxes()
     populateComboBox(ui->horizontalScrollComboBox, mapViewportScrollAction());
     populateComboBox(ui->altVerticalScrollComboBox, mapViewportScrollAction());
     populateComboBox(ui->altHorizontalScrollComboBox, mapViewportScrollAction());
+}
+
+void QVOptionsDialog::setupCommandsPage()
+{
+    auto *page = new QWidget(ui->stackedWidget);
+    auto *layout = new QVBoxLayout(page);
+    commandsTable = createCommandsTable(page);
+    commandsTable->setHorizontalHeaderLabels({tr("Name"), tr("Program"), tr("Arguments"), tr("Shortcuts")});
+    commandsTable->verticalHeader()->hide();
+    commandsTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+    commandsTable->setSelectionMode(QAbstractItemView::SingleSelection);
+    commandsTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    commandsTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    commandsTable->setWordWrap(false);
+    layout->addWidget(commandsTable);
+
+    auto *buttons = new QHBoxLayout;
+    auto *add = new QPushButton(tr("Add"), page);
+    auto *edit = new QPushButton(tr("Edit"), page);
+    auto *remove = new QPushButton(tr("Remove"), page);
+    auto *up = new QPushButton(tr("Move Up"), page);
+    auto *down = new QPushButton(tr("Move Down"), page);
+    for (auto *button : {add, edit, remove, up, down})
+        buttons->addWidget(button);
+    buttons->addStretch();
+    layout->addLayout(buttons);
+
+    const auto updateButtons = [this, edit, remove, up, down] {
+        const int row = commandsTable->currentRow();
+        const bool selected = row >= 0 && !commandsTable->selectedItems().isEmpty();
+        edit->setEnabled(selected);
+        remove->setEnabled(selected);
+        up->setEnabled(selected && row > 0);
+        down->setEnabled(selected && row + 1 < commandsTable->rowCount());
+    };
+
+    connect(commandsTable, &QTableWidget::itemSelectionChanged, this, updateButtons);
+    connect(commandsTable, &QTableWidget::cellDoubleClicked, this, [this](int row, int) { editCommand(row); });
+    connect(add, &QPushButton::clicked, this, [this] { editCommand(-1); });
+    connect(edit, &QPushButton::clicked, this, [this] { editCommand(commandsTable->currentRow()); });
+    connect(remove, &QPushButton::clicked, this, &QVOptionsDialog::removeCommand);
+    connect(up, &QPushButton::clicked, this, [this] { moveCommand(-1); });
+    connect(down, &QPushButton::clicked, this, [this] { moveCommand(1); });
+
+    ui->stackedWidget->addWidget(page);
+    transientCommands = qvApp->getSettingsManager().getSetting(CustomCommand::settingKey).toList();
+    updateCommandsTable();
+    updateButtons();
+}
+
+void QVOptionsDialog::updateCommandsTable(int selectedRow)
+{
+    commandsTable->clearContents();
+    commandsTable->setRowCount(transientCommands.size());
+    for (int row = 0; row < transientCommands.size(); ++row)
+    {
+        const auto command = CustomCommand::fromVariant(transientCommands.at(row));
+        const QStringList fields = {
+            command.name,
+            command.program,
+            command.arguments,
+            ShortcutManager::stringListToReadableString(command.shortcuts)
+        };
+        for (int column = 0; column < fields.size(); ++column)
+        {
+            auto *item = new QTableWidgetItem(fields.at(column));
+            item->setToolTip(fields.at(column));
+            commandsTable->setItem(row, column, item);
+        }
+    }
+    if (selectedRow >= 0)
+        commandsTable->selectRow(selectedRow);
+    updateButtonBox();
+}
+
+void QVOptionsDialog::editCommand(int row)
+{
+    auto command = CustomCommand::fromVariant(transientCommands.value(row));
+    QDialog dialog(this);
+    dialog.setWindowTitle(row < 0 ? tr("Add Command") : tr("Edit Command"));
+    dialog.setWindowFlag(Qt::WindowContextHelpButtonHint, false);
+
+    auto *layout = new QVBoxLayout(&dialog);
+    const auto addGroup = [&dialog, layout](const QString &title, int stretch = 0) {
+        auto *box = new QGroupBox(title, &dialog);
+        auto *groupLayout = new QVBoxLayout(box);
+        layout->addWidget(box, stretch);
+        return groupLayout;
+    };
+
+    auto *name = new QLineEdit(command.name, &dialog);
+    addGroup(tr("Name"))->addWidget(name);
+
+    auto *programRow = new QHBoxLayout;
+    auto *program = new QLineEdit(command.program, &dialog);
+    auto *browse = new QPushButton(tr("Browse..."), &dialog);
+    browse->setAutoDefault(false);
+    programRow->addWidget(program, 1);
+    programRow->addWidget(browse);
+    addGroup(tr("Program"))->addLayout(programRow);
+
+    auto *arguments = new QPlainTextEdit(&dialog);
+    arguments->setPlainText(row < 0 ? QString(CustomCommand::filePathPlaceholder) : command.arguments);
+    arguments->setTabChangesFocus(true);
+    arguments->setMinimumHeight(arguments->fontMetrics().lineSpacing() * 5 + 12);
+    auto *argumentsGroup = addGroup(tr("Arguments"), 1);
+    auto *argumentsBox = qobject_cast<QGroupBox *>(argumentsGroup->parentWidget());
+    argumentsGroup->addWidget(arguments, 1);
+
+    connect(browse, &QPushButton::clicked, &dialog, [&dialog, program, arguments] {
+        const auto currentProgram = program->text().trimmed();
+        const auto existingArguments = arguments->toPlainText();
+        const bool isScriptFile = currentProgram == CustomCommand::scriptFileProgram;
+        const auto initialPath =
+            isScriptFile ? existingArguments :
+            currentProgram == CustomCommand::scriptTextProgram ? QString() :
+            currentProgram;
+        const auto path = QFileDialog::getOpenFileName(&dialog, tr("Choose Program or Script"), initialPath);
+        if (path.isEmpty())
+            return;
+
+        if (QFileInfo(path).suffix().compare(CustomCommand::scriptFileSuffix, Qt::CaseInsensitive) == 0)
+        {
+            const auto currentArguments = existingArguments.trimmed();
+            const bool replacesArguments = !isScriptFile && !currentArguments.isEmpty() &&
+                currentArguments != CustomCommand::filePathPlaceholder;
+            if (replacesArguments && QMessageBox::question(
+                &dialog,
+                tr("Use Script File"),
+                tr("Use the selected script file and replace the current command arguments?"),
+                QMessageBox::Yes | QMessageBox::No,
+                QMessageBox::No
+            ) != QMessageBox::Yes)
+                return;
+
+            program->setText(CustomCommand::scriptFileProgram);
+            arguments->setPlainText(QDir::toNativeSeparators(path));
+            return;
+        }
+
+#ifdef Q_OS_MACOS
+        const auto bundlePath = QDir::cleanPath(path);
+        if (bundlePath.endsWith(".app", Qt::CaseInsensitive) && QFileInfo(bundlePath).isDir())
+        {
+            const QString openProgram = "/usr/bin/open";
+            auto bundleArguments = existingArguments;
+            const auto quotedBundle = QStringLiteral("\"%1\"").arg(QString(bundlePath).replace("\"", "\"\"\""));
+
+            // Replace only the leading quoted -a value used by Browse.
+            static const QRegularExpression appOption(QStringLiteral(R"re(^\s*-a\s+("(?:[^"]|""")*")(?=\s|$))re"));
+            const auto match = appOption.match(bundleArguments);
+            if (program->text().trimmed() == openProgram && match.hasMatch())
+            {
+                bundleArguments.replace(match.capturedStart(1), match.capturedLength(1), quotedBundle);
+                arguments->setPlainText(bundleArguments);
+                return;
+            }
+
+            const auto existingTokens = QProcess::splitCommand(existingArguments);
+            const bool replacesArguments = !existingTokens.isEmpty() &&
+                existingTokens != QStringList{CustomCommand::filePathPlaceholder};
+            if (replacesArguments && QMessageBox::question(
+                &dialog,
+                tr("Open Application Bundle"),
+                tr("Application bundles cannot be run directly. Use /usr/bin/open to launch this app and replace the existing arguments?"),
+                QMessageBox::Yes | QMessageBox::No,
+                QMessageBox::No
+            ) != QMessageBox::Yes)
+                return;
+
+            QString openArguments = QStringLiteral("-a %1").arg(quotedBundle);
+            if (existingArguments.contains(CustomCommand::filePathPlaceholder))
+            {
+                openArguments += ' ';
+                openArguments += CustomCommand::filePathPlaceholder;
+            }
+
+            program->setText(openProgram);
+            arguments->setPlainText(openArguments);
+            return;
+        }
+#endif
+
+        program->setText(QDir::toNativeSeparators(path));
+    });
+
+    auto *insertPlaceholder = new QPushButton(tr("Insert Placeholder"), &dialog);
+    insertPlaceholder->setAutoDefault(false);
+    auto *placeholders = new QMenu(insertPlaceholder);
+    insertPlaceholder->setMenu(placeholders);
+    argumentsGroup->addWidget(insertPlaceholder, 0, Qt::AlignRight);
+    auto *highlighter = createScriptHighlighter(arguments);
+    const auto updateArgumentsEditor = [program, arguments, argumentsBox, insertPlaceholder, highlighter, row] {
+        const auto currentProgram = program->text().trimmed();
+        const bool isScriptText = currentProgram == CustomCommand::scriptTextProgram;
+        const bool isScriptFile = currentProgram == CustomCommand::scriptFileProgram;
+        const bool isScript = isScriptText || isScriptFile;
+        arguments->setLineWrapMode(isScriptText ? QPlainTextEdit::NoWrap : QPlainTextEdit::WidgetWidth);
+        argumentsBox->setTitle(isScriptText ? tr("Script") : isScriptFile ? tr("Script File") : tr("Arguments"));
+        insertPlaceholder->setEnabled(!isScript);
+        auto *highlightedDocument = isScriptText ? arguments->document() : nullptr;
+        if (highlighter->document() != highlightedDocument)
+            highlighter->setDocument(highlightedDocument);
+        if (isScript && row < 0 && arguments->toPlainText() == CustomCommand::filePathPlaceholder)
+            arguments->clear();
+    };
+    connect(program, &QLineEdit::textChanged, &dialog, updateArgumentsEditor);
+    updateArgumentsEditor();
+    connect(placeholders->addAction(tr("File Path")), &QAction::triggered, &dialog, [arguments] {
+        arguments->insertPlainText(CustomCommand::filePathPlaceholder);
+        arguments->setFocus();
+    });
+
+    auto *shortcutRow = new QHBoxLayout;
+    auto *shortcuts = new QLineEdit(ShortcutManager::stringListToReadableString(command.shortcuts), &dialog);
+    shortcuts->setReadOnly(true);
+    auto *editShortcuts = new QPushButton(tr("Edit"), &dialog);
+    editShortcuts->setAutoDefault(false);
+    shortcutRow->addWidget(shortcuts, 1);
+    shortcutRow->addWidget(editShortcuts);
+    addGroup(tr("Shortcuts"))->addLayout(shortcutRow);
+    connect(editShortcuts, &QPushButton::clicked, &dialog, [this, &dialog, &command, shortcuts, row] {
+        auto *editor = new QVShortcutDialog(
+            command.shortcuts,
+            nullptr,
+            [this, row](const QKeySequence &sequence) { return findShortcutConflict(sequence, -1, row); },
+            &dialog
+        );
+        connect(editor, &QVShortcutDialog::shortcutsListChanged, &dialog, [&command, shortcuts](const QStringList &values) {
+            command.shortcuts = values;
+            shortcuts->setText(ShortcutManager::stringListToReadableString(values));
+        });
+        editor->open();
+    });
+
+    auto *confirm = new QCheckBox(tr("Prompt for confirmation before running"), &dialog);
+    confirm->setChecked(command.confirm);
+    addGroup(tr("Options"))->addWidget(confirm);
+
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    const auto validate = [name, program, buttons] {
+        buttons->button(QDialogButtonBox::Ok)->setEnabled(!name->text().trimmed().isEmpty() && !program->text().trimmed().isEmpty());
+    };
+    connect(name, &QLineEdit::textChanged, &dialog, validate);
+    connect(program, &QLineEdit::textChanged, &dialog, validate);
+    validate();
+    dialog.resize(550, dialog.minimumSizeHint().height());
+    QSettings settings;
+    restoreDialogSize(dialog, settings.value("commandeditorsize").toSize());
+
+    const auto result = dialog.exec();
+    settings.setValue("commandeditorsize", dialog.size());
+    if (result != QDialog::Accepted)
+        return;
+
+    command.name = name->text().trimmed();
+    command.program = program->text().trimmed();
+    const bool isScript =
+        command.program == CustomCommand::scriptTextProgram ||
+        command.program == CustomCommand::scriptFileProgram;
+    command.arguments = isScript ?
+        arguments->document()->toRawText().replace(QChar::ParagraphSeparator, '\n') :
+        arguments->toPlainText();
+    command.confirm = confirm->isChecked();
+    if (row < 0)
+    {
+        row = transientCommands.size();
+        transientCommands.append(command.toVariant());
+    }
+    else
+        transientCommands.replace(row, command.toVariant());
+    updateCommandsTable(row);
+}
+
+void QVOptionsDialog::removeCommand()
+{
+    const int row = commandsTable->currentRow();
+    const auto command = CustomCommand::fromVariant(transientCommands.at(row));
+    if (QMessageBox::question(
+        this,
+        tr("Remove Command"),
+        tr("Remove \"%1\"?").arg(command.name),
+        QMessageBox::Yes | QMessageBox::No,
+        QMessageBox::No
+    ) != QMessageBox::Yes)
+        return;
+
+    transientCommands.removeAt(row);
+    updateCommandsTable(qMin(row, static_cast<int>(transientCommands.size()) - 1));
+}
+
+void QVOptionsDialog::moveCommand(int offset)
+{
+    const int row = commandsTable->currentRow();
+    transientCommands.move(row, row + offset);
+    updateCommandsTable(row + offset);
+}
+
+QString QVOptionsDialog::findShortcutConflict(const QKeySequence &sequence, int exemptAction, int exemptCommand) const
+{
+    const auto &actions = qvApp->getShortcutManager().getShortcutsList();
+    for (int i = 0; i < transientShortcuts.size(); ++i)
+    {
+        if (i != exemptAction && ShortcutManager::stringListToKeySequenceList(transientShortcuts.at(i)).contains(sequence))
+            return actions.at(i).readableName;
+    }
+    for (int i = 0; i < transientCommands.size(); ++i)
+    {
+        const auto command = CustomCommand::fromVariant(transientCommands.at(i));
+        if (i != exemptCommand && ShortcutManager::stringListToKeySequenceList(command.shortcuts).contains(sequence))
+            return command.name;
+    }
+    return {};
+}
+
+namespace
+{
+class CommandsTable : public QTableWidget
+{
+public:
+    using QTableWidget::QTableWidget;
+
+protected:
+    void showEvent(QShowEvent *event) override
+    {
+        QTableWidget::showEvent(event);
+        if (!columnsInitialized)
+        {
+            // Size to the visible viewport once, keeping the interactive resize mode.
+            horizontalHeader()->resizeSections(QHeaderView::Stretch);
+            columnsInitialized = true;
+        }
+    }
+
+private:
+    bool columnsInitialized = false;
+};
+
+QTableWidget *createCommandsTable(QWidget *parent)
+{
+    return new CommandsTable(0, 4, parent);
+}
+
+class ScriptHighlighter : public QSyntaxHighlighter
+{
+public:
+    explicit ScriptHighlighter(QPlainTextEdit *editor)
+        : QSyntaxHighlighter(editor), editor(editor)
+    {
+        editor->installEventFilter(this);
+    }
+
+protected:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (event->type() == QEvent::PaletteChange)
+            rehighlight();
+        return QSyntaxHighlighter::eventFilter(object, event);
+    }
+
+    void highlightBlock(const QString &text) override
+    {
+        // Match strings as a unit so an escaped quote or # cannot end one.
+        static const QRegularExpression tokens(QStringLiteral(
+            R"re((?<comment>#.*)|)re"
+            R"re((?<string>"(?:[^"\\]|\\.)*(?:"|\\?$))|)re"
+            R"re((?<continuation>^[ \t]*\.\.\.(?=[ \t]))|)re"
+            R"re((?<number>(?:0[xX][0-9A-Fa-f]+|[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)(?![a-zA-Z0-9_]))|)re"
+            R"re((?<property>@[a-zA-Z_][a-zA-Z0-9_]*)|)re"
+            R"re((?<word>[a-zA-Z_][a-zA-Z0-9_]*))re"
+        ));
+        const auto palette = editor->palette();
+        const bool dark = palette.color(QPalette::Base).lightness() < 128;
+        auto matches = tokens.globalMatch(text);
+        while (matches.hasNext())
+        {
+            const auto match = matches.next();
+            QColor color;
+            if (match.capturedStart("comment") >= 0)
+                color = dark ? QColor("#a3a3a3") : QColor("#666666");
+            else if (match.capturedStart("string") >= 0)
+                color = dark ? QColor("#a7d58b") : QColor("#327329");
+            else if (match.capturedStart("number") >= 0)
+                color = dark ? QColor("#efbd85") : QColor("#9c4900");
+            else if (match.capturedStart("property") >= 0)
+                color = dark ? QColor("#82cfd5") : QColor("#246673");
+            else if (match.capturedStart("continuation") >= 0 || SimpScript::isKeyword(match.captured("word")))
+                color = dark ? QColor("#a7baff") : QColor("#454bae");
+
+            if (color.isValid())
+                setFormat(match.capturedStart(), match.capturedLength(), color);
+        }
+    }
+
+private:
+    QPlainTextEdit *editor;
+};
+
+QSyntaxHighlighter *createScriptHighlighter(QPlainTextEdit *editor)
+{
+    return new ScriptHighlighter(editor);
+}
 }

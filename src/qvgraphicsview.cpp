@@ -4,12 +4,14 @@
 #include "qvmovie.h"
 #include "qvcocoafunctions.h"
 #include <QWheelEvent>
+#include <QContextMenuEvent>
 #include <QGraphicsPixmapItem>
 #include <QGraphicsScene>
 #include <QSettings>
 #include <QMessageBox>
 #include <QtMath>
 #include <QGestureEvent>
+#include <QNativeGestureEvent>
 #include <QScrollBar>
 
 QVGraphicsView::QVGraphicsView(QWidget *parent) : QGraphicsView(parent)
@@ -36,7 +38,9 @@ QVGraphicsView::QVGraphicsView(QWidget *parent) : QGraphicsView(parent)
             p.shouldCenter = constrainToCenterWhenSmaller;
         });
 
-    connect(&imageCore, &QVImageCore::animatedFrameChanged, this, &QVGraphicsView::animatedFrameChanged);
+    connect(&imageCore, &QVImageCore::pixmapChanged, this, &QVGraphicsView::pixmapChanged);
+    connect(&imageCore, &QVImageCore::pageSizeChanging, this, &QVGraphicsView::beforeLoad);
+    connect(&imageCore, &QVImageCore::pageSizeChanged, this, &QVGraphicsView::pageSizeChanged);
     connect(&imageCore, &QVImageCore::fileChanging, this, &QVGraphicsView::beforeLoad);
     connect(&imageCore, &QVImageCore::fileChanged, this, &QVGraphicsView::postLoad);
     connect(&imageCore, &QVImageCore::sortParametersChanged, this, [this]{emit sortParametersChanged();});
@@ -61,6 +65,9 @@ QVGraphicsView::QVGraphicsView(QWidget *parent) : QGraphicsView(parent)
     // Connect to settings signal
     connect(&qvApp->getSettingsManager(), &SettingsManager::settingsUpdated, this, [this]{settingsUpdated(false);});
     settingsUpdated(true);
+#ifdef COCOA_LOADED
+    touchDragBridge.reset(QVCocoaFunctions::installTouchDrag(this));
+#endif
 }
 
 // Events
@@ -92,48 +99,36 @@ void QVGraphicsView::paintEvent(QPaintEvent *event)
 
 void QVGraphicsView::drawBackground(QPainter *painter, const QRectF &rect)
 {
-    QGraphicsView::drawBackground(painter, rect);
+    Q_UNUSED(rect);
 
-    if (!checkerboardBackground || !getCurrentFileDetails().isPixmapLoaded)
+    // MainWindow paints the regular background, this only adds a checkerboard behind the image itself
+    if (!drawCheckerboardBehindImage || !getCurrentFileDetails().isPixmapLoaded || !loadedPixmapItem->pixmap().hasAlpha())
         return;
-
-    // No point drawing a checkerboard that will be completely covered by an opaque image
-    if (!imageCore.getLoadedPixmap().hasAlphaChannel())
-        return;
-
-    const qreal dpr = devicePixelRatioF();
-    if (checkerboardTile.isNull() || !qFuzzyCompare(checkerboardTile.devicePixelRatio(), dpr))
-        checkerboardTile = createCheckerboardTile(dpr);
-
-    // Bounding box of the image in viewport coordinates
-    const QRect contentRect = mapFromScene(loadedPixmapItem->sceneBoundingRect()).boundingRect();
-
-    // Anchor the pattern to the center of the image so it doesn't walk around while zooming
-    const QSizeF tileSize = checkerboardTile.deviceIndependentSize();
-    const QPointF brushOrigin = contentRect.center() - QPointF(tileSize.width(), tileSize.height()) / 2.0;
 
     painter->save();
-    // Drop the scene transform so the squares stay a fixed size on screen regardless of zoom
+
+    // Work in physical pixels so that the edges line up exactly with those of the image. With
+    // fractional display scaling, logical pixels would leave a thin line sticking out.
+    const QRect imageRect = painter->deviceTransform().mapRect(loadedPixmapItem->sceneBoundingRect()).toRect();
     painter->resetTransform();
-    painter->setBrushOrigin(brushOrigin);
-    painter->fillRect(contentRect, QBrush(checkerboardTile));
+    const QRect viewRect = painter->deviceTransform().mapRect(QRectF(viewport()->rect())).toRect();
+    const QRect visibleRect = imageRect.intersected(viewRect);
+    painter->setWorldTransform(painter->deviceTransform().inverted());
+
+    // Squares keep a constant size on screen and are anchored to the image so they move along with it
+    const int gridSize = qRound(16 * devicePixelRatioF());
+    painter->setClipRect(visibleRect);
+    painter->fillRect(visibleRect, QColorConstants::White);
+    for (int iY = (visibleRect.top() - imageRect.top()) / gridSize; imageRect.top() + (iY * gridSize) <= visibleRect.bottom(); iY++)
+    {
+        for (int iX = (visibleRect.left() - imageRect.left()) / gridSize; imageRect.left() + (iX * gridSize) <= visibleRect.right(); iX++)
+        {
+            if ((iX % 2) != (iY % 2))
+                painter->fillRect(imageRect.left() + (iX * gridSize), imageRect.top() + (iY * gridSize), gridSize, gridSize, QColor(204, 204, 204));
+        }
+    }
+
     painter->restore();
-}
-
-QPixmap QVGraphicsView::createCheckerboardTile(const qreal devicePixelRatio)
-{
-    // Matches nomacs geometry (16x16 tile of 8x8 squares), slightly toned down from pure white
-    const int gridSize = 8;
-    const QColor lightColor = QColor(0xF7, 0xF7, 0xF7);
-    const QColor darkColor = QColor(0xE1, 0xE1, 0xE1);
-
-    QPixmap tile(QSize(gridSize * 2, gridSize * 2) * devicePixelRatio);
-    tile.setDevicePixelRatio(devicePixelRatio);
-    QPainter tilePainter(&tile);
-    tilePainter.fillRect(QRect(0, 0, gridSize * 2, gridSize * 2), lightColor);
-    tilePainter.fillRect(QRect(0, 0, gridSize, gridSize), darkColor);
-    tilePainter.fillRect(QRect(gridSize, gridSize, gridSize, gridSize), darkColor);
-    return tile;
 }
 
 void QVGraphicsView::dropEvent(QDropEvent *event)
@@ -165,16 +160,19 @@ void QVGraphicsView::dragLeaveEvent(QDragLeaveEvent *event)
 
 void QVGraphicsView::mousePressEvent(QMouseEvent *event)
 {
+    if (isTouchDragActive)
+        return;
+
     const auto initializeDrag = [this, event](const Qv::ViewportDragAction action, const bool delayStart = false) {
         pressedMouseButton = event->button();
-        mousePressModifiers = event->modifiers();
+        activeDragAction = action;
         isDelayingDrag = delayStart;
         isSystemWindowDragActive = false;
         isLastMousePosDubious = event->type() == QEvent::MouseButtonDblClick && QVApplication::isMouseEventSynthesized(event);
         lastMousePos = event->pos();
         setCursorVisible(true);
         if (!isDelayingDrag)
-            startDragAction(action);
+            startDragAction(activeDragAction);
     };
 
     // If a drag is in progress, ignore other button presses if the original button is still
@@ -191,11 +189,11 @@ void QVGraphicsView::mousePressEvent(QMouseEvent *event)
     {
         const bool isAltAction = event->modifiers().testFlag(Qt::ControlModifier);
         const Qv::ViewportDragAction action = isAltAction ? altDragAction : dragAction;
-        if (action != Qv::ViewportDragAction::None)
+        const bool justGotFocus = lastFocusIn.isValid() && lastFocusIn.elapsed() < 100;
+        const bool isNavRegionPress = !isAltAction && enableNavigationRegions && !justGotFocus && getNavigationRegion(event->pos()).has_value();
+        if (action != Qv::ViewportDragAction::None || isNavRegionPress)
         {
-            const bool justGotFocus = lastFocusIn.isValid() && lastFocusIn.elapsed() < 100;
-            const bool delayDragStart = !isAltAction && enableNavigationRegions && !justGotFocus && getNavigationRegion(event->pos()).has_value();
-            initializeDrag(action, delayDragStart);
+            initializeDrag(action, isNavRegionPress);
         }
         return;
     }
@@ -233,6 +231,9 @@ void QVGraphicsView::mousePressEvent(QMouseEvent *event)
 
 void QVGraphicsView::mouseReleaseEvent(QMouseEvent *event)
 {
+    if (isTouchDragActive)
+        return;
+
     if (pressedMouseButton != Qt::NoButton)
     {
         // If some other button initiated the drag, ignore this button release
@@ -255,6 +256,9 @@ void QVGraphicsView::mouseReleaseEvent(QMouseEvent *event)
 
 void QVGraphicsView::mouseMoveEvent(QMouseEvent *event)
 {
+    if (isTouchDragActive)
+        return;
+
     setCursorVisible(true);
 
     if (pressedMouseButton != Qt::NoButton)
@@ -267,11 +271,6 @@ void QVGraphicsView::mouseMoveEvent(QMouseEvent *event)
         }
 
         const QPoint delta = event->pos() - lastMousePos;
-        const bool isAltAction = mousePressModifiers.testFlag(Qt::ControlModifier);
-        const Qv::ViewportDragAction action =
-            pressedMouseButton == Qt::LeftButton ? (isAltAction ? altDragAction : dragAction) :
-            pressedMouseButton == Qt::MiddleButton ? (isAltAction ? altMiddleDragAction : middleDragAction) :
-            Qv::ViewportDragAction::None;
         if (isDelayingDrag)
         {
             if (isLastMousePosDubious)
@@ -285,10 +284,10 @@ void QVGraphicsView::mouseMoveEvent(QMouseEvent *event)
             if (qMax(qAbs(delta.x()), qAbs(delta.y())) < startDragDistance)
                 return;
             isDelayingDrag = false;
-            startDragAction(action);
+            startDragAction(activeDragAction);
         }
         bool isMovingWindow = false;
-        executeDragAction(action, delta, isMovingWindow);
+        executeDragAction(activeDragAction, delta, isMovingWindow);
         if (!isMovingWindow)
             lastMousePos = event->pos();
         return;
@@ -299,15 +298,13 @@ void QVGraphicsView::mouseMoveEvent(QMouseEvent *event)
 
 void QVGraphicsView::mouseDoubleClickEvent(QMouseEvent *event)
 {
+    if (isTouchDragActive)
+        return;
+
     if (event->button() == Qt::MouseButton::LeftButton)
     {
-        const bool isAltAction = event->modifiers().testFlag(Qt::ControlModifier);
-        const bool isInNavRegion = !isAltAction && enableNavigationRegions && getNavigationRegion(lastMousePos).has_value();
-        if (!isInNavRegion)
-        {
-            executeClickAction(isAltAction ? altDoubleClickAction : doubleClickAction, event->position().toPoint());
+        if (executeDoubleClickAction(event->position().toPoint(), event->modifiers()))
             return;
-        }
     }
 
     // Pass unhandled events to QWidget instead of QGraphicsView otherwise we won't
@@ -315,19 +312,42 @@ void QVGraphicsView::mouseDoubleClickEvent(QMouseEvent *event)
     QWidget::mouseDoubleClickEvent(event);
 }
 
+bool QVGraphicsView::executeDoubleClickAction(const QPoint position, Qt::KeyboardModifiers modifiers)
+{
+    const bool isAltAction = modifiers.testFlag(Qt::ControlModifier);
+    if (isNavigationRegion(position, modifiers))
+        return false;
+    executeClickAction(isAltAction ? altDoubleClickAction : doubleClickAction, position);
+    return true;
+}
+
+bool QVGraphicsView::isNavigationRegion(const QPoint position, Qt::KeyboardModifiers modifiers) const
+{
+    return !modifiers.testFlag(Qt::ControlModifier) && enableNavigationRegions && getNavigationRegion(position).has_value();
+}
+
 bool QVGraphicsView::event(QEvent *event)
 {
     if (event->type() == QEvent::Gesture)
     {
-        QGestureEvent *gestureEvent = static_cast<QGestureEvent*>(event);
-        if (QGesture *pinch = gestureEvent->gesture(Qt::PinchGesture))
+        const QGestureEvent *gestureEvent = static_cast<QGestureEvent*>(event);
+        if (const QGesture *pinch = gestureEvent->gesture(Qt::PinchGesture))
         {
-            QPinchGesture *pinchGesture = static_cast<QPinchGesture*>(pinch);
+            const QPinchGesture *pinchGesture = static_cast<const QPinchGesture*>(pinch);
             if (pinchGesture->changeFlags() & QPinchGesture::ScaleFactorChanged)
             {
-                const QPoint hotPoint = mapFromGlobal(pinchGesture->hotSpot().toPoint());
-                zoomRelative(pinchGesture->scaleFactor(), hotPoint);
+                zoomRelative(pinchGesture->scaleFactor(), mapFromGlobal(pinchGesture->hotSpot().toPoint()));
             }
+            return true;
+        }
+    }
+    else if (event->type() == QEvent::NativeGesture)
+    {
+        const QNativeGestureEvent *gesture = static_cast<QNativeGestureEvent*>(event);
+        if (gesture->gestureType() == Qt::ZoomNativeGesture)
+        {
+            zoomRelative(1.0 + gesture->value(), gesture->position().toPoint());
+            event->accept();
             return true;
         }
     }
@@ -337,7 +357,9 @@ bool QVGraphicsView::event(QEvent *event)
         const ActionManager &actionManager = qvApp->getActionManager();
         if (actionManager.wouldTriggerAction(keyEvent, "previousfile") ||
             actionManager.wouldTriggerAction(keyEvent, "nextfile") ||
-            actionManager.wouldTriggerAction(keyEvent, "randomfile"))
+            actionManager.wouldTriggerAction(keyEvent, "randomfile") ||
+            actionManager.wouldTriggerAction(keyEvent, "jumpback") ||
+            actionManager.wouldTriggerAction(keyEvent, "jumpforward"))
         {
             // Accept event to override shortcut and deliver as key press instead
             event->accept();
@@ -350,7 +372,9 @@ bool QVGraphicsView::event(QEvent *event)
         if (!keyEvent->isAutoRepeat() &&
             (ActionManager::wouldTriggerAction(keyEvent, navPrevShortcuts) ||
              ActionManager::wouldTriggerAction(keyEvent, navNextShortcuts) ||
-             ActionManager::wouldTriggerAction(keyEvent, navRandomShortcuts)))
+             ActionManager::wouldTriggerAction(keyEvent, navRandomShortcuts) ||
+             ActionManager::wouldTriggerAction(keyEvent, navJumpBackShortcuts) ||
+             ActionManager::wouldTriggerAction(keyEvent, navJumpForwardShortcuts)))
         {
             cancelTurboNav();
         }
@@ -369,12 +393,19 @@ void QVGraphicsView::focusInEvent(QFocusEvent *event)
 void QVGraphicsView::focusOutEvent(QFocusEvent *event)
 {
     cancelTurboNav();
+#ifdef COCOA_LOADED
+    endTouchDrag();
+#endif
 
     QGraphicsView::focusOutEvent(event);
 }
 
 void QVGraphicsView::wheelEvent(QWheelEvent *event)
 {
+    // Do not also apply compatibility scrolling while a native touch drag owns input.
+    if (isTouchDragActive)
+        return;
+
     const QPoint eventPos = event->position().toPoint();
     const bool isAltAction = event->modifiers().testFlag(Qt::ControlModifier);
     const Qv::ViewportScrollAction horizontalAction = isAltAction ? altHorizontalScrollAction : horizontalScrollAction;
@@ -383,13 +414,28 @@ void QVGraphicsView::wheelEvent(QWheelEvent *event)
     const bool hasVerticalAction = verticalAction != Qv::ViewportScrollAction::None;
     if (!hasHorizontalAction && !hasVerticalAction)
         return;
-    const QPoint baseDelta =
-        hasHorizontalAction && !hasVerticalAction ? QPoint(event->angleDelta().x(), 0) :
-        !hasHorizontalAction && hasVerticalAction ? QPoint(0, event->angleDelta().y()) :
-        event->angleDelta();
-    const QPoint effectiveDelta =
-        horizontalAction == verticalAction && Qv::scrollActionIsSelfCompatible(horizontalAction) ? baseDelta :
-        scrollAxisLocker.filterMovement(baseDelta, event->phase(), hasHorizontalAction != hasVerticalAction);
+
+    const auto getAxisLockerAutoResetDuration = [=]() {
+#ifdef Q_OS_MACOS
+        if (event->pointingDevice()->type() == QInputDevice::DeviceType::TouchPad)
+        {
+            if (event->phase() == Qt::ScrollUpdate)
+                return 125;
+            if (event->phase() == Qt::NoScrollPhase)
+                return 350;
+        }
+#endif
+        return 250;
+    };
+
+    const QPoint baseDelta(
+        hasHorizontalAction ? event->angleDelta().x() : 0,
+        hasVerticalAction ? event->angleDelta().y() : 0
+    );
+    const bool useAxisLocker = horizontalAction != verticalAction || !Qv::scrollActionIsSelfCompatible(horizontalAction);
+    const QPoint effectiveDelta = useAxisLocker ?
+        scrollAxisLocker.filterMovement(baseDelta, event->phase(), hasHorizontalAction != hasVerticalAction, getAxisLockerAutoResetDuration()) :
+        baseDelta;
     const Qv::ViewportScrollAction effectiveAction =
         effectiveDelta.x() != 0 ? horizontalAction :
         effectiveDelta.y() != 0 ? verticalAction :
@@ -407,7 +453,9 @@ void QVGraphicsView::keyPressEvent(QKeyEvent *event)
     {
         if (ActionManager::wouldTriggerAction(event, navPrevShortcuts) ||
             ActionManager::wouldTriggerAction(event, navNextShortcuts) ||
-            ActionManager::wouldTriggerAction(event, navRandomShortcuts))
+            ActionManager::wouldTriggerAction(event, navRandomShortcuts) ||
+            ActionManager::wouldTriggerAction(event, navJumpBackShortcuts) ||
+            ActionManager::wouldTriggerAction(event, navJumpForwardShortcuts))
         {
             lastTurboNavKeyPress.start();
             return;
@@ -420,6 +468,8 @@ void QVGraphicsView::keyPressEvent(QKeyEvent *event)
             actionManager.wouldTriggerAction(event, "previousfile") ? Qv::GoToFileMode::Previous :
             actionManager.wouldTriggerAction(event, "nextfile") ? Qv::GoToFileMode::Next :
             actionManager.wouldTriggerAction(event, "randomfile") ? Qv::GoToFileMode::Random :
+            actionManager.wouldTriggerAction(event, "jumpback") ? Qv::GoToFileMode::JumpBack :
+            actionManager.wouldTriggerAction(event, "jumpforward") ? Qv::GoToFileMode::JumpForward :
             std::optional<Qv::GoToFileMode>();
         if (triggeredNavMode.has_value())
         {
@@ -435,9 +485,13 @@ void QVGraphicsView::keyPressEvent(QKeyEvent *event)
                 navPrevShortcuts = actionManager.getAction("previousfile")->shortcuts();
                 navNextShortcuts = actionManager.getAction("nextfile")->shortcuts();
                 navRandomShortcuts = actionManager.getAction("randomfile")->shortcuts();
+                navJumpBackShortcuts = actionManager.getAction("jumpback")->shortcuts();
+                navJumpForwardShortcuts = actionManager.getAction("jumpforward")->shortcuts();
                 actionManager.setActionShortcuts("previousfile", {});
                 actionManager.setActionShortcuts("nextfile", {});
                 actionManager.setActionShortcuts("randomfile", {});
+                actionManager.setActionShortcuts("jumpback", {});
+                actionManager.setActionShortcuts("jumpforward", {});
             }
             goToFile(triggeredNavMode.value());
             return;
@@ -505,6 +559,41 @@ void QVGraphicsView::executeClickAction(const Qv::ViewportClickAction action, co
     }
 }
 
+#ifdef COCOA_LOADED
+void QVGraphicsView::showTouchContextMenu(const QPoint position)
+{
+    endTouchDrag();
+    resetDragState();
+    QContextMenuEvent event(QContextMenuEvent::Other, position, viewport()->mapToGlobal(position));
+    QApplication::sendEvent(viewport(), &event);
+}
+
+void QVGraphicsView::beginTouchDrag(Qt::KeyboardModifiers modifiers)
+{
+    resetDragState();
+    isTouchDragActive = true;
+    activeDragAction = modifiers.testFlag(Qt::ControlModifier) ? altDragAction : dragAction;
+    // No physical button is pressed: MoveWindow uses executeDragAction's fallback.
+    startDragAction(activeDragAction);
+}
+
+void QVGraphicsView::updateTouchDrag(const QPoint delta)
+{
+    if (!isTouchDragActive)
+        return;
+    bool isMovingWindow = false;
+    executeDragAction(activeDragAction, delta, isMovingWindow);
+}
+
+void QVGraphicsView::endTouchDrag()
+{
+    if (!isTouchDragActive)
+        return;
+    isTouchDragActive = false;
+    resetDragState();
+}
+#endif
+
 void QVGraphicsView::startDragAction(const Qv::ViewportDragAction action)
 {
     if (action == Qv::ViewportDragAction::Pan)
@@ -516,7 +605,7 @@ void QVGraphicsView::startDragAction(const Qv::ViewportDragAction action)
         // Let the window manager handle the move if possible to get window snapping support etc.
         if (pressedMouseButton == Qt::LeftButton && !window()->windowState().testFlag(Qt::WindowFullScreen))
         {
-#ifdef COCOA_LOADED
+#if defined COCOA_LOADED && QT_VERSION < QT_VERSION_CHECK(6, 11, 3)
             // Avoid QWindow::startSystemMove due to QTBUG-141220
             isSystemWindowDragActive = QVCocoaFunctions::startWindowDrag(window()->windowHandle());
 #else
@@ -529,7 +618,7 @@ void QVGraphicsView::startDragAction(const Qv::ViewportDragAction action)
 void QVGraphicsView::resetDragState()
 {
     pressedMouseButton = Qt::NoButton;
-    mousePressModifiers = Qt::NoModifier;
+    activeDragAction = Qv::ViewportDragAction::None;
     isDelayingDrag = false;
     isSystemWindowDragActive = false;
     viewport()->setCursor(Qt::ArrowCursor);
@@ -620,7 +709,7 @@ QMimeData *QVGraphicsView::getMimeData() const
         return mimeData;
 
     mimeData->setUrls({QUrl::fromLocalFile(imageCore.getCurrentFileDetails().fileInfo.absoluteFilePath())});
-    mimeData->setImageData(imageCore.getLoadedPixmap().toImage());
+    mimeData->setImageData(imageCore.getSourceImage());
     return mimeData;
 }
 
@@ -648,9 +737,9 @@ void QVGraphicsView::loadMimeData(const QMimeData *mimeData)
     }
 }
 
-void QVGraphicsView::loadFile(const QString &fileName, const QString &baseDir)
+void QVGraphicsView::loadFile(const QString &fileName, const QString &baseDir, const std::optional<int> initialFrameNumber)
 {
-    imageCore.loadFile(fileName, false, baseDir);
+    imageCore.loadFile(fileName, false, baseDir, false, initialFrameNumber);
 }
 
 void QVGraphicsView::reloadFile()
@@ -687,7 +776,7 @@ void QVGraphicsView::postLoad()
 
     if (!loadIsFromSessionRestore)
     {
-        if (navigationResetsZoom && calculatedZoomMode != defaultCalculatedZoomMode)
+        if (!stickyZoom && calculatedZoomMode != defaultCalculatedZoomMode)
             setCalculatedZoomMode(defaultCalculatedZoomMode, true);
         else
             fitOrConstrainImage();
@@ -818,32 +907,35 @@ void QVGraphicsView::setCalculatedZoomMode(const std::optional<Qv::CalculatedZoo
     emit calculatedZoomModeChanged();
 }
 
-void QVGraphicsView::setNavigationResetsZoom(const bool value)
+void QVGraphicsView::setStickyZoom(const bool value)
 {
-    if (navigationResetsZoom == value)
+    if (stickyZoom == value)
         return;
 
-    navigationResetsZoom = value;
+    stickyZoom = value;
 
-    emit navigationResetsZoomChanged();
+    emit stickyZoomChanged();
 }
 
 void QVGraphicsView::applyExpensiveScaling()
 {
+    // Handle pending DPI adjustment change if any
+    handleDpiAdjustmentChange();
+
     if (!isExpensiveScalingRequested())
         return;
 
     // Calculate scaled resolution
-    const qreal dpiAdjustment = getDpiAdjustment();
-    const QSizeF mappedSize = QSizeF(getCurrentFileDetails().loadedPixmapSize) * zoomLevel * dpiAdjustment * devicePixelRatioF();
+    const QSizeF mappedSizeF = QSizeF(getCurrentFileDetails().loadedPixmapSize) * zoomLevel * appliedDpiAdjustment * devicePixelRatioF();
+    const QSize mappedSize = mappedSizeF.toSize().expandedTo(QSize(1, 1));
 
     // Set image to scaled version
-    loadedPixmapItem->setPixmap(imageCore.scaleExpensively(mappedSize));
+    if (loadedPixmapItem->pixmap().size() != mappedSize)
+        loadedPixmapItem->setPixmap(imageCore.scaleExpensively(mappedSize));
 
     // Set appropriate scale factor
     const qreal newTransformScale = 1.0 / devicePixelRatioF();
     setTransformScale(newTransformScale);
-    appliedDpiAdjustment = dpiAdjustment;
     appliedExpensiveScaleZoomLevel = zoomLevel;
 }
 
@@ -860,18 +952,23 @@ void QVGraphicsView::removeExpensiveScaling()
     appliedExpensiveScaleZoomLevel = 0.0;
 }
 
-void QVGraphicsView::animatedFrameChanged(QRect rect)
+void QVGraphicsView::pixmapChanged()
 {
-    Q_UNUSED(rect)
+    loadedPixmapItem->setPixmap(imageCore.getLoadedPixmap());
 
     if (isExpensiveScalingRequested())
-    {
         applyExpensiveScaling();
-    }
-    else
-    {
-        loadedPixmapItem->setPixmap(imageCore.getLoadedPixmap());
-    }
+}
+
+void QVGraphicsView::pageSizeChanged()
+{
+    // Same as after loading a file, except that the chosen zoom is kept while going through pages
+    removeExpensiveScaling();
+    matchContentCenter(lastImageContentRect);
+    fitOrConstrainImage();
+
+    if (isExpensiveScalingRequested())
+        applyExpensiveScaling();
 }
 
 void QVGraphicsView::recalculateZoom()
@@ -1004,7 +1101,7 @@ const QJsonObject QVGraphicsView::getSessionState() const
     state["hScroll"] = horizontalScrollBar()->value();
     state["vScroll"] = verticalScrollBar()->value();
 
-    state["navResetsZoom"] = navigationResetsZoom;
+    state["stickyZoom"] = stickyZoom;
 
     if (calculatedZoomMode.has_value())
         state["calcZoomMode"] = static_cast<int>(calculatedZoomMode.value());
@@ -1033,7 +1130,7 @@ void QVGraphicsView::loadSessionState(const QJsonObject &state)
     horizontalScrollBar()->setValue(state["hScroll"].toInt());
     verticalScrollBar()->setValue(state["vScroll"].toInt());
 
-    setNavigationResetsZoom(state["navResetsZoom"].toBool());
+    setStickyZoom(state["stickyZoom"].toBool());
 
     calculatedZoomMode = state.contains("calcZoomMode") ? std::optional(static_cast<Qv::CalculatedZoomMode>(state["calcZoomMode"].toInt())) : std::nullopt;
     emit calculatedZoomModeChanged();
@@ -1189,9 +1286,7 @@ void QVGraphicsView::handleDpiAdjustmentChange()
         return;
 
     removeExpensiveScaling();
-
     fitOrConstrainImage();
-
     expensiveScaleTimer->start();
 }
 
@@ -1220,9 +1315,13 @@ void QVGraphicsView::cancelTurboNav()
     actionManager.setActionShortcuts("previousfile", navPrevShortcuts);
     actionManager.setActionShortcuts("nextfile", navNextShortcuts);
     actionManager.setActionShortcuts("randomfile", navRandomShortcuts);
+    actionManager.setActionShortcuts("jumpback", navJumpBackShortcuts);
+    actionManager.setActionShortcuts("jumpforward", navJumpForwardShortcuts);
     navPrevShortcuts = {};
     navNextShortcuts = {};
     navRandomShortcuts = {};
+    navJumpBackShortcuts = {};
+    navJumpForwardShortcuts = {};
 }
 
 MainWindow* QVGraphicsView::getMainWindow() const
@@ -1234,11 +1333,11 @@ void QVGraphicsView::settingsUpdated(const bool isInitialLoad)
 {
     auto &settingsManager = qvApp->getSettingsManager();
 
-    if (isInitialLoad || globalNavigationResetsZoom != settingsManager.getBoolean("navresetszoom"))
+    if (isInitialLoad || globalStickyZoom != settingsManager.getBoolean("stickyzoom"))
     {
-        //nav resets zoom
-        globalNavigationResetsZoom = settingsManager.getBoolean("navresetszoom");
-        setNavigationResetsZoom(globalNavigationResetsZoom);
+        //sticky zoom
+        globalStickyZoom = settingsManager.getBoolean("stickyzoom");
+        setStickyZoom(globalStickyZoom);
     }
 
     //smooth scaling
@@ -1246,9 +1345,6 @@ void QVGraphicsView::settingsUpdated(const bool isInitialLoad)
 
     //scaling two
     expensiveScalingAboveWindowSize = settingsManager.getBoolean("scalingtwoenabled");
-
-    //checkerboard background
-    checkerboardBackground = settingsManager.getBoolean("checkerboardbackground");
 
     //smooth scaling limit
     smoothScalingLimit = settingsManager.getBoolean("smoothscalinglimitenabled") ? std::optional(settingsManager.getInteger("smoothscalinglimitpercent") / 100.0) : std::nullopt;
@@ -1270,6 +1366,10 @@ void QVGraphicsView::settingsUpdated(const bool isInitialLoad)
 
     //one-to-one pixel sizing
     useOneToOnePixelSizing = settingsManager.getBoolean("onetoonepixelsizing");
+
+    //checkerboard limited to the image
+    drawCheckerboardBehindImage = settingsManager.getBoolean("checkerboardbackground") && settingsManager.getBoolean("checkerboardimageonly");
+    viewport()->update();
 
     //constrained positioning
     constrainImagePosition = settingsManager.getBoolean("constrainimageposition");

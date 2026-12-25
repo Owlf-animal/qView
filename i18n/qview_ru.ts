@@ -40,6 +40,10 @@
         <translation>Пусто</translation>
     </message>
     <message>
+        <source>Commands</source>
+        <translation>Команды</translation>
+    </message>
+    <message>
         <source>Open With</source>
         <translation>Открыть с помощью</translation>
     </message>
@@ -188,8 +192,8 @@
         <translation>Заполнить окно</translation>
     </message>
     <message>
-        <source>&amp;Navigation Resets Zoom</source>
-        <translation>Сброс масштаба при навигации</translation>
+        <source>&amp;Sticky Zoom</source>
+        <translation>Сохранять масштаб</translation>
     </message>
     <message>
         <source>Rotate &amp;Right</source>
@@ -230,6 +234,14 @@
     <message>
         <source>&amp;First File</source>
         <translation>Первый файл</translation>
+    </message>
+    <message>
+        <source>Jump &amp;Back</source>
+        <translation>Перейти назад</translation>
+    </message>
+    <message>
+        <source>Jump F&amp;orward</source>
+        <translation>Перейти вперёд</translation>
     </message>
     <message>
         <source>Previous Fi&amp;le</source>
@@ -370,6 +382,10 @@
         <translation>Ошибка: неверная URL-ссылка</translation>
     </message>
     <message>
+        <source>Error saving temporary file: %1</source>
+        <translation>Ошибка при сохранении временного файла: %1</translation>
+    </message>
+    <message>
         <source>Downloading image...</source>
         <translation>Загрузка изображения...</translation>
     </message>
@@ -382,16 +398,26 @@
         <translation>Открыть URL-ссылку...</translation>
     </message>
     <message>
-        <source>Error </source>
-        <translation>Ошибка </translation>
-    </message>
-    <message>
-        <source>Error: Invalid image</source>
-        <translation>Ошибка: неверное изображение</translation>
-    </message>
-    <message>
         <source>URL of a supported image file:</source>
         <translation>URL поддерживаемого графического файла:</translation>
+    </message>
+    <message>
+        <source>Run Command</source>
+        <translation>Выполнение команды</translation>
+    </message>
+    <message>
+        <source>Run &quot;%1&quot; on &quot;%2&quot;?</source>
+        <translation>Выполнить «%1» для файла «%2»?</translation>
+    </message>
+    <message>
+        <source>Could Not Run Command</source>
+        <translation>Не удалось выполнить команду</translation>
+    </message>
+    <message>
+        <source>Could not start &quot;%1&quot;.
+%2</source>
+        <translation>Не удалось запустить «%1».
+%2</translation>
     </message>
     <message>
         <source>Can&apos;t delete %1:
@@ -603,8 +629,8 @@ No write permission or file is read-only.</source>
         <translation>Соотношение сторон:</translation>
     </message>
     <message>
-        <source>Frames:</source>
-        <translation>Кадры:</translation>
+        <source>Frame:</source>
+        <translation>Кадр:</translation>
     </message>
     <message>
         <source>Refresh</source>
@@ -845,8 +871,8 @@ No write permission or file is read-only.</source>
         <translation> пкс кромки экрана</translation>
     </message>
     <message>
-        <source>Navigation resets zoom</source>
-        <translation>Сброс масштаба при навигации</translation>
+        <source>Sticky zoom</source>
+        <translation>Сохранять масштаб</translation>
     </message>
     <message>
         <source>&amp;Constrain image position</source>
@@ -887,6 +913,10 @@ No write permission or file is read-only.</source>
     <message>
         <source>Preloading:</source>
         <translation>Предварительная загрузка:</translation>
+    </message>
+    <message>
+        <source>Jump distance:</source>
+        <translation>Шаг перехода:</translation>
     </message>
     <message>
         <source>Navigation speed:</source>
@@ -1098,6 +1128,10 @@ No write permission or file is read-only.</source>
         <translation>Форматы</translation>
     </message>
     <message>
+        <source>Commands</source>
+        <translation>Команды</translation>
+    </message>
+    <message>
         <source>System Language</source>
         <translation>Как в системе</translation>
     </message>
@@ -1269,6 +1303,82 @@ No write permission or file is read-only.</source>
         <source>Navigate</source>
         <translation>Навигация</translation>
     </message>
+    <message>
+        <source>Program</source>
+        <translation>Программа</translation>
+    </message>
+    <message>
+        <source>Arguments</source>
+        <translation>Аргументы</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>Добавить</translation>
+    </message>
+    <message>
+        <source>Edit</source>
+        <translation>Изменить</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Удалить</translation>
+    </message>
+    <message>
+        <source>Move Up</source>
+        <translation>Переместить вверх</translation>
+    </message>
+    <message>
+        <source>Move Down</source>
+        <translation>Переместить вниз</translation>
+    </message>
+    <message>
+        <source>Add Command</source>
+        <translation>Добавление команды</translation>
+    </message>
+    <message>
+        <source>Edit Command</source>
+        <translation>Изменение команды</translation>
+    </message>
+    <message>
+        <source>Browse...</source>
+        <translation>Обзор...</translation>
+    </message>
+    <message>
+        <source>Choose Program</source>
+        <translation>Выбор программы</translation>
+    </message>
+    <message>
+        <source>Open Application Bundle</source>
+        <translation>Открытие пакета приложения</translation>
+    </message>
+    <message>
+        <source>Application bundles cannot be run directly. Use /usr/bin/open to launch this app and replace the existing arguments?</source>
+        <translation>Пакеты приложений нельзя запускать напрямую. Запустить это приложение через /usr/bin/open и заменить существующие аргументы?</translation>
+    </message>
+    <message>
+        <source>Insert Placeholder</source>
+        <translation>Вставить подстановку</translation>
+    </message>
+    <message>
+        <source>File Path</source>
+        <translation>Путь к файлу</translation>
+    </message>
+    <message>
+        <source>Prompt for confirmation before running</source>
+        <translation>Запрашивать подтверждение перед выполнением</translation>
+    </message>
+    <message>
+        <source>Options</source>
+        <translation>Параметры</translation>
+    </message>
+    <message>
+        <source>Remove Command</source>
+        <translation>Удаление команды</translation>
+    </message>
+    <message>
+        <source>Remove &quot;%1&quot;?</source>
+        <translation>Удалить «%1»?</translation>
+    </message>
 </context>
 <context>
     <name>QVRenameDialog</name>
@@ -1398,12 +1508,20 @@ No write permission or file is read-only.</source>
         <translation>Первый файл</translation>
     </message>
     <message>
+        <source>Jump Back</source>
+        <translation>Перейти назад</translation>
+    </message>
+    <message>
         <source>Previous File</source>
         <translation>Предыдущий файл</translation>
     </message>
     <message>
         <source>Next File</source>
         <translation>Следующий файл</translation>
+    </message>
+    <message>
+        <source>Jump Forward</source>
+        <translation>Перейти вперёд</translation>
     </message>
     <message>
         <source>Last File</source>
@@ -1438,8 +1556,8 @@ No write permission or file is read-only.</source>
         <translation>Заполнить окно</translation>
     </message>
     <message>
-        <source>Navigation Resets Zoom</source>
-        <translation>Сброс масштаба при навигации</translation>
+        <source>Sticky Zoom</source>
+        <translation>Сохранять масштаб</translation>
     </message>
     <message>
         <source>Rotate Right</source>

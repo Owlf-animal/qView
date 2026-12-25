@@ -6,14 +6,24 @@
 #include <QWindow>
 #include <QMenu>
 
+class QVGraphicsView;
+
 class QVCocoaFunctions
 {
 public:
+    static QObject *installTouchDrag(QVGraphicsView *view);
+
     static void showMenu(QMenu *menu, const QPoint &point, QWindow *window);
 
     static void setUserDefaults();
 
+    static void configureMenuImageVisibility();
+
     static void registerWillPowerOffObserver();
+
+    static int registerSettingsReloadNotification();
+
+    static void unregisterSettingsReloadNotification(int token);
 
     static void setFullSizeContentView(QWidget *window, const bool enable);
 
@@ -27,7 +37,9 @@ public:
 
     static int getObscuredHeight(QWindow *window);
 
+#if defined COCOA_LOADED && QT_VERSION < QT_VERSION_CHECK(6, 11, 3)
     static bool startWindowDrag(QWindow *window);
+#endif
 
     static void setWindowMenu(QMenu *menu);
 

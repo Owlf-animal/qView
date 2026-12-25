@@ -1,8 +1,10 @@
 #include "shortcutmanager.h"
 #include "qvapplication.h"
 #include "actionmanager.h"
+#include "customcommand.h"
 
 #include <QSettings>
+#include <QSet>
 
 ShortcutManager::ShortcutManager(QObject *parent) : QObject(parent)
 {
@@ -14,12 +16,39 @@ ShortcutManager::ShortcutManager(QObject *parent) : QObject(parent)
 void ShortcutManager::updateShortcuts()
 {
     QSettings settings;
+    QSet<QKeySequence> assignedShortcuts;
+    for (const auto &value : settings.value("options/" + QString(CustomCommand::settingKey)).toList())
+    {
+        for (const auto &sequence : stringListToKeySequenceList(CustomCommand::fromVariant(value).shortcuts))
+            assignedShortcuts.insert(sequence);
+    }
     settings.beginGroup("shortcuts");
 
-    // Set all shortcuts to the user-set shortcut or the default
+    // Reserve all saved bindings before assigning defaults, regardless of action order.
     for (auto &shortcut : shortcutsList)
     {
-        shortcut.shortcuts = settings.value(shortcut.name, shortcut.defaultShortcuts).toStringList();
+        shortcut.shortcuts = settings.value(shortcut.name).toStringList();
+        if (settings.contains(shortcut.name))
+        {
+            for (const auto &sequence : stringListToKeySequenceList(shortcut.shortcuts))
+                assignedShortcuts.insert(sequence);
+        }
+    }
+
+    for (auto &shortcut : shortcutsList)
+    {
+        // An explicitly empty binding must remain unassigned too.
+        if (settings.contains(shortcut.name))
+            continue;
+        for (const auto &binding : shortcut.defaultShortcuts)
+        {
+            const QKeySequence sequence = QKeySequence::fromString(binding);
+            if (!sequence.isEmpty() && !assignedShortcuts.contains(sequence))
+            {
+                shortcut.shortcuts.append(binding);
+                assignedShortcuts.insert(sequence);
+            }
+        }
     }
 
     // Set all action shortcuts now that the shortcuts have changed
@@ -75,8 +104,10 @@ void ShortcutManager::initializeShortcutsList()
     shortcutsList.last().defaultShortcuts.prepend(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Backspace).toString());
 #endif
     shortcutsList.append({tr("First File"), "firstfile", QStringList(QKeySequence(Qt::Key_Home).toString()), {}});
+    shortcutsList.append({tr("Jump Back"), "jumpback", QStringList(QKeySequence(Qt::ALT | Qt::Key_Left).toString()), {}});
     shortcutsList.append({tr("Previous File"), "previousfile", QStringList(QKeySequence(Qt::Key_Left).toString()), {}});
     shortcutsList.append({tr("Next File"), "nextfile", QStringList(QKeySequence(Qt::Key_Right).toString()), {}});
+    shortcutsList.append({tr("Jump Forward"), "jumpforward", QStringList(QKeySequence(Qt::ALT | Qt::Key_Right).toString()), {}});
     shortcutsList.append({tr("Last File"), "lastfile", QStringList(QKeySequence(Qt::Key_End).toString()), {}});
     shortcutsList.append({tr("Random File"), "randomfile", QStringList(QKeySequence(Qt::Key_R).toString()), {}});
     shortcutsList.append({tr("Zoom In"), "zoomin", keyBindingsToStringList(QKeySequence::ZoomIn), {}});
@@ -89,7 +120,7 @@ void ShortcutManager::initializeShortcutsList()
     shortcutsList.append({tr("Original Size"), "originalsize", QStringList(QKeySequence(Qt::CTRL | Qt::Key_0).toString()), {}});
     shortcutsList.append({tr("Zoom to Fit"), "zoomtofit", QStringList(QKeySequence(Qt::CTRL | Qt::Key_9).toString()), {}});
     shortcutsList.append({tr("Fill Window"), "fillwindow", QStringList(QKeySequence(Qt::CTRL | Qt::Key_8).toString()), {}});
-    shortcutsList.append({tr("Navigation Resets Zoom"), "navresetszoom", QStringList(QKeySequence(Qt::Key_Z).toString()), {}});
+    shortcutsList.append({tr("Sticky Zoom"), "stickyzoom", QStringList(QKeySequence(Qt::Key_Z).toString()), {}});
     shortcutsList.append({tr("Rotate Right"), "rotateright", QStringList(QKeySequence(Qt::Key_Up).toString()), {}});
     shortcutsList.append({tr("Rotate Left"), "rotateleft", QStringList(QKeySequence(Qt::Key_Down).toString()), {}});
     shortcutsList.append({tr("Mirror"), "mirror", QStringList(QKeySequence(Qt::Key_F).toString()), {}});

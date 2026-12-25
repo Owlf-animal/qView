@@ -40,6 +40,10 @@
         <translation>Vacío</translation>
     </message>
     <message>
+        <source>Commands</source>
+        <translation>Comandos</translation>
+    </message>
+    <message>
         <source>Open With</source>
         <translation>Abrir con</translation>
     </message>
@@ -188,8 +192,8 @@
         <translation>Rellenar ventana</translation>
     </message>
     <message>
-        <source>&amp;Navigation Resets Zoom</source>
-        <translation>La navegación restablece el zoom</translation>
+        <source>&amp;Sticky Zoom</source>
+        <translation>Zoom persistente</translation>
     </message>
     <message>
         <source>Rotate &amp;Right</source>
@@ -230,6 +234,14 @@
     <message>
         <source>&amp;First File</source>
         <translation>Primer archivo</translation>
+    </message>
+    <message>
+        <source>Jump &amp;Back</source>
+        <translation>Saltar hacia atrás</translation>
+    </message>
+    <message>
+        <source>Jump F&amp;orward</source>
+        <translation>Saltar hacia delante</translation>
     </message>
     <message>
         <source>Previous Fi&amp;le</source>
@@ -370,6 +382,10 @@
         <translation>Error: URL no válido</translation>
     </message>
     <message>
+        <source>Error saving temporary file: %1</source>
+        <translation>Error al guardar el archivo temporal: %1</translation>
+    </message>
+    <message>
         <source>Downloading image...</source>
         <translation>Descargando la imagen...</translation>
     </message>
@@ -382,16 +398,26 @@
         <translation>Abrir un URL...</translation>
     </message>
     <message>
-        <source>Error </source>
-        <translation>Error </translation>
-    </message>
-    <message>
-        <source>Error: Invalid image</source>
-        <translation>Error: Imagen no válida</translation>
-    </message>
-    <message>
         <source>URL of a supported image file:</source>
         <translation>URL de un archivo de imagen compatible:</translation>
+    </message>
+    <message>
+        <source>Run Command</source>
+        <translation>Ejecutar comando</translation>
+    </message>
+    <message>
+        <source>Run &quot;%1&quot; on &quot;%2&quot;?</source>
+        <translation>¿Ejecutar «%1» en «%2»?</translation>
+    </message>
+    <message>
+        <source>Could Not Run Command</source>
+        <translation>No se pudo ejecutar el comando</translation>
+    </message>
+    <message>
+        <source>Could not start &quot;%1&quot;.
+%2</source>
+        <translation>No se pudo iniciar «%1».
+%2</translation>
     </message>
     <message>
         <source>Can&apos;t delete %1:
@@ -603,8 +629,8 @@ No tiene permiso de escritura o el archivo es de solo lectura.</translation>
         <translation>Relación de aspecto:</translation>
     </message>
     <message>
-        <source>Frames:</source>
-        <translation>Fotogramas:</translation>
+        <source>Frame:</source>
+        <translation>Fotograma:</translation>
     </message>
     <message>
         <source>Refresh</source>
@@ -845,8 +871,8 @@ No tiene permiso de escritura o el archivo es de solo lectura.</translation>
         <translation> píxeles de sobreexploración</translation>
     </message>
     <message>
-        <source>Navigation resets zoom</source>
-        <translation>La navegación restablece el zoom</translation>
+        <source>Sticky zoom</source>
+        <translation>Zoom persistente</translation>
     </message>
     <message>
         <source>&amp;Constrain image position</source>
@@ -887,6 +913,10 @@ No tiene permiso de escritura o el archivo es de solo lectura.</translation>
     <message>
         <source>Preloading:</source>
         <translation>Precarga:</translation>
+    </message>
+    <message>
+        <source>Jump distance:</source>
+        <translation>Distancia de salto:</translation>
     </message>
     <message>
         <source>Navigation speed:</source>
@@ -1098,6 +1128,10 @@ No tiene permiso de escritura o el archivo es de solo lectura.</translation>
         <translation>Formatos</translation>
     </message>
     <message>
+        <source>Commands</source>
+        <translation>Comandos</translation>
+    </message>
+    <message>
         <source>System Language</source>
         <translation>Idioma del sistema</translation>
     </message>
@@ -1269,6 +1303,82 @@ No tiene permiso de escritura o el archivo es de solo lectura.</translation>
         <source>Navigate</source>
         <translation>Navegar</translation>
     </message>
+    <message>
+        <source>Program</source>
+        <translation>Programa</translation>
+    </message>
+    <message>
+        <source>Arguments</source>
+        <translation>Argumentos</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>Añadir</translation>
+    </message>
+    <message>
+        <source>Edit</source>
+        <translation>Editar</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Eliminar</translation>
+    </message>
+    <message>
+        <source>Move Up</source>
+        <translation>Subir</translation>
+    </message>
+    <message>
+        <source>Move Down</source>
+        <translation>Bajar</translation>
+    </message>
+    <message>
+        <source>Add Command</source>
+        <translation>Añadir comando</translation>
+    </message>
+    <message>
+        <source>Edit Command</source>
+        <translation>Editar comando</translation>
+    </message>
+    <message>
+        <source>Browse...</source>
+        <translation>Examinar...</translation>
+    </message>
+    <message>
+        <source>Choose Program</source>
+        <translation>Seleccionar programa</translation>
+    </message>
+    <message>
+        <source>Open Application Bundle</source>
+        <translation>Abrir paquete de aplicación</translation>
+    </message>
+    <message>
+        <source>Application bundles cannot be run directly. Use /usr/bin/open to launch this app and replace the existing arguments?</source>
+        <translation>Los paquetes de aplicaciones no se pueden ejecutar directamente. ¿Usar /usr/bin/open para iniciar esta aplicación y reemplazar los argumentos existentes?</translation>
+    </message>
+    <message>
+        <source>Insert Placeholder</source>
+        <translation>Insertar marcador de posición</translation>
+    </message>
+    <message>
+        <source>File Path</source>
+        <translation>Ruta del archivo</translation>
+    </message>
+    <message>
+        <source>Prompt for confirmation before running</source>
+        <translation>Pedir confirmación antes de ejecutar</translation>
+    </message>
+    <message>
+        <source>Options</source>
+        <translation>Opciones</translation>
+    </message>
+    <message>
+        <source>Remove Command</source>
+        <translation>Eliminar comando</translation>
+    </message>
+    <message>
+        <source>Remove &quot;%1&quot;?</source>
+        <translation>¿Eliminar «%1»?</translation>
+    </message>
 </context>
 <context>
     <name>QVRenameDialog</name>
@@ -1398,12 +1508,20 @@ No tiene permiso de escritura o el archivo es de solo lectura.</translation>
         <translation>Primer archivo</translation>
     </message>
     <message>
+        <source>Jump Back</source>
+        <translation>Saltar hacia atrás</translation>
+    </message>
+    <message>
         <source>Previous File</source>
         <translation>Archivo anterior</translation>
     </message>
     <message>
         <source>Next File</source>
         <translation>Archivo siguiente</translation>
+    </message>
+    <message>
+        <source>Jump Forward</source>
+        <translation>Saltar hacia delante</translation>
     </message>
     <message>
         <source>Last File</source>
@@ -1438,8 +1556,8 @@ No tiene permiso de escritura o el archivo es de solo lectura.</translation>
         <translation>Rellenar ventana</translation>
     </message>
     <message>
-        <source>Navigation Resets Zoom</source>
-        <translation>La navegación restablece el zoom</translation>
+        <source>Sticky Zoom</source>
+        <translation>Zoom persistente</translation>
     </message>
     <message>
         <source>Rotate Right</source>

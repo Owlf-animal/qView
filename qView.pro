@@ -1,8 +1,6 @@
 TARGET = qView
 VERSION = 8.0
 
-QT += core gui network widgets svg
-
 TEMPLATE = app
 
 QMAKE_PROJECT_DEPTH = 0
@@ -40,7 +38,7 @@ CONFIG(debug, debug|release) {
 win32 {
     # To build without win32: qmake CONFIG+=NO_WIN32
     !CONFIG(NO_WIN32) {
-        LIBS += -lshell32 -luser32 -lole32 -lshlwapi -lgdi32 -ldwmapi
+        LIBS += -lshell32 -luser32 -lole32 -lshlwapi -lgdi32
         DEFINES += WIN32_LOADED
         message("Linked to win32 api")
     }

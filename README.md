@@ -13,6 +13,7 @@
 * Ability to drag window via its viewport (Ctrl/Cmd + drag by default; customizable).
 * Ability to change file sorting temporarily per-window (in context menu).
 * Random file navigation (Go -> Random File, or "r" keyboard shortcut) to browse randomly without changing sort mode.
+* Jump navigation to go back/forward backward by a configurable number of images (Go -> Jump Back / Jump Forward, or Alt+Left / Alt+Right).
 * Navigate between images when scrolling sideways (e.g. two finger swipe), or optionally, when clicking the left/right sides of the viewport.
 * Customizable mouse actions (e.g. change what double clicking or middle clicking does).
 * Option to ignore certain file extensions when navigating through a folder.
@@ -25,11 +26,12 @@
 * Option to hide mouse cursor in fullscreen mode.
 * Option for checkerboard background.
 * Option to show/hide menu icons on all OSes, with separate options for main menus, context menus, and submenus (i.e. "Open Recent" and "Open With").
+* [Custom commands](docs/CustomCommands.md) for running external programs and scripts on the open image.
 ## Screenshot
 ![screenshot](docs/screenshot.png)
 ## Supported platforms
 * Windows 10+ (x64 or ARM64 binaries). You may need to install the [Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe) if you don't have it already.
-* macOS 13+ (Universal binary). For macOS 11-12 there's a "legacy" build in GitHub Actions (not published on the Releases page).
+* macOS 14.4+ (Universal binary). For macOS 11+ support there's a "legacy" build in GitHub Actions (not published on the Releases page).
 * Linux (x64 or ARM64 AppImage).
 ## About releases
 There's nothing particularly special about the builds uploaded under "Releases". Every once in a while, typically after enough noteworthy changes, I simply download the binaries from a GitHub Actions run and upload them as a "Release". I do this to make them more easily accessible since the Actions artifacts are only available to users logged into GitHub, and to preserve them since the Actions artifacts expire after 90 days. But in general, I avoid committing unfinished/untested work to the `master` branch. So if you see a commit you're interested in there, no need to wait for a release; simply download the artifact from Actions.

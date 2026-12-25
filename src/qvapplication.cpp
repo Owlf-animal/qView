@@ -13,6 +13,15 @@
 #include <QFontDatabase>
 #include <QStyleHints>
 
+#ifdef Q_OS_LINUX
+#include <QDBusConnection>
+#endif
+
+#ifdef Q_OS_WIN
+#include <QWinEventNotifier>
+#include <qt_windows.h>
+#endif
+
 QVApplication::QVApplication(int &argc, char **argv) : QApplication(argc, argv)
 {
 #if defined Q_OS_UNIX && !defined Q_OS_MACOS
@@ -39,6 +48,24 @@ QVApplication::QVApplication(int &argc, char **argv) : QApplication(argc, argv)
 
     settingsUpdated();
 
+#ifdef Q_OS_WIN
+    // Scripts can signal this manual-reset event after changing settings externally.
+    if (HANDLE handle = CreateEventW(nullptr, TRUE, FALSE, L"Local\\qView.ReloadSettings"))
+    {
+        settingsReloadNotifier = new QWinEventNotifier(handle, this);
+        settingsReloadNotifier->setEnabled(applicationState() == Qt::ApplicationActive);
+        connect(settingsReloadNotifier, &QWinEventNotifier::activated, this, [this, handle] {
+            if (applicationState() != Qt::ApplicationActive)
+            {
+                settingsReloadNotifier->setEnabled(false);
+                return;
+            }
+            ResetEvent(handle);
+            settingsManager.loadSettings();
+        });
+    }
+#endif
+
     // Check for updates
     // TODO: move this to after first window show event
     if (getSettingsManager().getBoolean("updatenotifications"))
@@ -56,6 +83,10 @@ QVApplication::QVApplication(int &argc, char **argv) : QApplication(argc, argv)
 
     // Ask Qt to show menu icons - the action clone logic decides whether to actually set icons
     setAttribute(Qt::AA_DontShowIconsInMenus, false);
+
+#ifdef COCOA_LOADED
+    QVCocoaFunctions::configureMenuImageVisibility();
+#endif
 
     // Setup macOS dock menu
     dockMenu = new QMenu();
@@ -81,6 +112,19 @@ QVApplication::QVApplication(int &argc, char **argv) : QApplication(argc, argv)
 #ifdef COCOA_LOADED
     QVCocoaFunctions::setUserDefaults();
     QVCocoaFunctions::registerWillPowerOffObserver();
+    settingsReloadNotificationToken = QVCocoaFunctions::registerSettingsReloadNotification();
+#endif
+
+#ifdef Q_OS_LINUX
+    // Listen for broadcasts so multiple instances can share the same session bus.
+    QDBusConnection::sessionBus().connect(
+        QString(),
+        "/com/interversehq/qView",
+        "com.interversehq.qView",
+        "ReloadSettings",
+        this,
+        SLOT(reloadSettingsFromDBus())
+    );
 #endif
 
     hideIncompatibleActions();
@@ -88,9 +132,29 @@ QVApplication::QVApplication(int &argc, char **argv) : QApplication(argc, argv)
 
 QVApplication::~QVApplication()
 {
+#ifdef COCOA_LOADED
+    QVCocoaFunctions::unregisterSettingsReloadNotification(settingsReloadNotificationToken);
+#endif
+#ifdef Q_OS_WIN
+    if (settingsReloadNotifier)
+    {
+        HANDLE handle = settingsReloadNotifier->handle();
+        delete settingsReloadNotifier;
+        CloseHandle(handle);
+    }
+#endif
     dockMenu->deleteLater();
     menuBar->deleteLater();
 }
+
+#ifdef Q_OS_LINUX
+void QVApplication::reloadSettingsFromDBus()
+{
+    // Inactive processes pick up external changes when activated instead.
+    if (!getIsApplicationQuitting() && applicationState() == Qt::ApplicationActive)
+        settingsManager.loadSettings();
+}
+#endif
 
 bool QVApplication::event(QEvent *event)
 {
@@ -104,9 +168,25 @@ bool QVApplication::event(QEvent *event)
     {
         auto *stateEvent = static_cast<QApplicationStateChangeEvent*>(event);
         if (stateEvent->applicationState() == Qt::ApplicationActive)
+        {
+#ifdef Q_OS_WIN
+            // Clear before reading so a notification during the reload is preserved.
+            if (settingsReloadNotifier)
+                ResetEvent(settingsReloadNotifier->handle());
+#endif
             settingsManager.loadSettings();
+#ifdef Q_OS_WIN
+            if (settingsReloadNotifier)
+                settingsReloadNotifier->setEnabled(true);
+#endif
+        }
         else if (stateEvent->applicationState() == Qt::ApplicationInactive)
             invalidateFolderListings();
+#ifdef Q_OS_WIN
+        // Inactive processes reload on activation; don't repeatedly handle a set event.
+        if (stateEvent->applicationState() != Qt::ApplicationActive && settingsReloadNotifier)
+            settingsReloadNotifier->setEnabled(false);
+#endif
     }
     else if (event->type() == QEvent::Quit)
     {
@@ -447,7 +527,7 @@ bool QVApplication::isMouseEventSynthesized(const QMouseEvent *event)
 
 bool QVApplication::supportsSessionPersistence()
 {
-#if defined(Q_OS_MACOS)
+#ifdef COCOA_LOADED
     return true;
 #else
     return false;

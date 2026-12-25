@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "customcommand.h"
 #include "ui_mainwindow.h"
 #include "qvapplication.h"
 #include "qvcocoafunctions.h"
@@ -6,6 +7,7 @@
 #include "qvrenamedialog.h"
 #include "qvmenu.h"
 #include "qvmovie.h"
+#include "qvscriptrunner.h"
 
 #include <QFileDialog>
 #include <QMessageBox>
@@ -16,13 +18,14 @@
 #include <QCoreApplication>
 #include <QFileSystemWatcher>
 #include <QProcess>
+#include <QPointer>
 #include <QDesktopServices>
 #include <QContextMenuEvent>
+#include <QImageReader>
 #include <QImageWriter>
 #include <QSettings>
 #include <QStyle>
 #include <QIcon>
-#include <QMimeDatabase>
 #include <QScreen>
 #include <QCursor>
 #include <QInputDialog>
@@ -34,6 +37,176 @@
 #include <QNetworkRequest>
 #include <QNetworkReply>
 #include <QTemporaryFile>
+#include <QLabel>
+#include <QGraphicsOpacityEffect>
+#include <QPropertyAnimation>
+#include <QTextLayout>
+#include <QTimer>
+
+#include <deque>
+
+#include <memory>
+
+namespace
+{
+QString temporaryImageFileTemplate()
+{
+    return QDir::tempPath() + "/" + qvApp->applicationName() + "-XXXXXX";
+}
+
+struct UrlDownload : QTemporaryFile
+{
+    QString writeError;
+};
+
+class TitlebarBubble : public QLabel
+{
+public:
+    using QLabel::QLabel;
+
+protected:
+    void paintEvent(QPaintEvent *event) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(palette().brush(QPalette::Base));
+        painter.drawRoundedRect(rect(), 8, 8);
+        painter.end();
+
+        QLabel::paintEvent(event);
+    }
+};
+}
+
+class StatusMessageOverlay : public QWidget
+{
+public:
+    explicit StatusMessageOverlay(QWidget *viewport)
+        : QWidget(viewport->parentWidget()), viewport(viewport)
+    {
+        setObjectName("statusMessageOverlay");
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setFocusPolicy(Qt::NoFocus);
+        hide();
+
+        auto *opacityEffect = new QGraphicsOpacityEffect(this);
+        opacityEffect->setOpacity(0.75);
+        setGraphicsEffect(opacityEffect);
+
+        // A sibling stays fixed when the scroll area moves the viewport contents.
+        viewport->installEventFilter(this);
+        clock.start();
+        expiryTimer.setSingleShot(true);
+        expiryTimer.setTimerType(Qt::PreciseTimer);
+        connect(&expiryTimer, &QTimer::timeout, this, [this] { expireMessages(); });
+    }
+
+    void appendMessage(const QString &text)
+    {
+        constexpr int maxCount = 100;
+        constexpr int maxLength = 4096;
+        if (text.isEmpty())
+            return;
+
+        QString boundedText = text;
+        if (text.size() > maxLength)
+        {
+            auto start = text.size() - maxLength;
+            if (text.at(start).isLowSurrogate() && text.at(start - 1).isHighSurrogate())
+                ++start;
+            boundedText = text.mid(start);
+        }
+        if (messages.size() >= maxCount)
+            messages.pop_front();
+        messages.push_back({boundedText, clock.elapsed() + 3000});
+        expireMessages();
+        setGeometry(viewport->geometry());
+        raise();
+        show();
+    }
+
+protected:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (event->type() == QEvent::Resize || event->type() == QEvent::Move)
+            setGeometry(viewport->geometry());
+        return QWidget::eventFilter(object, event);
+    }
+
+    void paintEvent(QPaintEvent *) override
+    {
+        constexpr int margin = 12;
+        constexpr int horizontalPadding = 5;
+        constexpr int verticalPadding = 2;
+        const int lineWidth = width() - 2 * (margin + horizontalPadding);
+        if (lineWidth <= 0)
+            return;
+
+        QPainter painter(this);
+        painter.setPen(Qt::white);
+        const int top = height() / 2;
+        qreal bottom = height() - margin;
+        for (auto message = messages.crbegin(); message != messages.crend(); ++message)
+        {
+            QString text = message->text;
+            text.replace("\r\n", "\n").replace('\r', '\n').replace('\n', QChar::LineSeparator);
+            QTextLayout layout(text, font(), this);
+            QTextOption option;
+            option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+            layout.setTextOption(option);
+            layout.beginLayout();
+            qreal messageHeight = 0;
+            for (auto line = layout.createLine(); line.isValid(); line = layout.createLine())
+            {
+                line.setLineWidth(lineWidth);
+                messageHeight += line.height() + 2 * verticalPadding;
+            }
+            layout.endLayout();
+
+            // Keep older messages whole. For an oversized newest message, show its last lines.
+            if (message != messages.crbegin() && bottom - messageHeight < top)
+                break;
+            for (int index = layout.lineCount(); index > 0; --index)
+            {
+                const auto line = layout.lineAt(index - 1);
+                const auto lineHeight = line.height() + 2 * verticalPadding;
+                if (bottom - lineHeight < top)
+                    return;
+                bottom -= lineHeight;
+                painter.fillRect(QRectF(margin, bottom, line.naturalTextWidth() + 2 * horizontalPadding, lineHeight), Qt::black);
+                line.draw(&painter, QPointF(margin + horizontalPadding, bottom + verticalPadding));
+            }
+        }
+    }
+
+private:
+    void expireMessages()
+    {
+        const auto now = clock.elapsed();
+        while (!messages.empty() && messages.front().expiresAt <= now)
+            messages.pop_front();
+
+        if (messages.empty())
+            hide();
+        else
+        {
+            expiryTimer.start(static_cast<int>(messages.front().expiresAt - now));
+            update();
+        }
+    }
+
+    struct Message
+    {
+        QString text;
+        qint64 expiresAt;
+    };
+
+    QWidget *viewport;
+    QElapsedTimer clock;
+    QTimer expiryTimer;
+    std::deque<Message> messages;
+};
 
 MainWindow::MainWindow(QWidget *parent, const QJsonObject &windowSessionState) :
     QMainWindow(parent),
@@ -52,18 +225,50 @@ MainWindow::MainWindow(QWidget *parent, const QJsonObject &windowSessionState) :
     sessionStateToLoad = windowSessionState;
     lastActivated.start();
 
-    // Initialize graphicsviewkDefaultBufferAlignment
     graphicsView = new QVGraphicsView(this);
     centralWidget()->layout()->addWidget(graphicsView);
+
+    statusMessageOverlay = new StatusMessageOverlay(graphicsView->viewport());
+
+    titlebarBubble = new TitlebarBubble(graphicsView);
+    titlebarBubble->move(12, 4);
+    titlebarBubble->setContentsMargins(8, 4, 8, 4);
+    titlebarBubble->setForegroundRole(QPalette::Text);
+    titlebarBubble->setAttribute(Qt::WA_TransparentForMouseEvents);
+    titlebarBubbleOpacityEffect = new QGraphicsOpacityEffect(titlebarBubble);
+    titlebarBubble->setGraphicsEffect(titlebarBubbleOpacityEffect);
+    titlebarBubble->hide();
+
+    titlebarBubbleHideTimer = new QTimer(this);
+    titlebarBubbleHideTimer->setSingleShot(true);
+    titlebarBubbleHideTimer->setInterval(3000);
+
+    titlebarBubbleHideAnimation = new QPropertyAnimation(titlebarBubbleOpacityEffect, "opacity", this);
+    titlebarBubbleHideAnimation->setDuration(250);
+    titlebarBubbleHideAnimation->setStartValue(0.5);
+    titlebarBubbleHideAnimation->setEndValue(0.0);
+
+    connect(titlebarBubbleHideTimer, &QTimer::timeout, titlebarBubbleHideAnimation, [this]() {
+        titlebarBubbleHideAnimation->start();
+    });
+    connect(titlebarBubbleHideAnimation, &QPropertyAnimation::finished, titlebarBubble, &QLabel::hide);
 
     // Hide fullscreen label by default
     ui->fullscreenLabel->hide();
 
     // Connect graphicsview signals
     connect(graphicsView, &QVGraphicsView::fileChanged, this, &MainWindow::fileChanged);
+    connect(&graphicsView->getLoadedMovie(), &QVMovie::frameChanged, this, [this](const int frameNumber) {
+        if (!info->isVisible())
+            return;
+        if (getCurrentFileDetails().isMultiFrameImage)
+            refreshProperties();
+        else
+            info->setFrameInfo(graphicsView->getLoadedMovie().frameCount(), frameNumber);
+    });
     connect(graphicsView, &QVGraphicsView::zoomLevelChanged, this, &MainWindow::zoomLevelChanged);
     connect(graphicsView, &QVGraphicsView::calculatedZoomModeChanged, this, &MainWindow::syncCalculatedZoomMode);
-    connect(graphicsView, &QVGraphicsView::navigationResetsZoomChanged, this, &MainWindow::syncNavigationResetsZoom);
+    connect(graphicsView, &QVGraphicsView::stickyZoomChanged, this, &MainWindow::syncStickyZoom);
     connect(graphicsView, &QVGraphicsView::sortParametersChanged, this, &MainWindow::syncSortParameters);
     connect(graphicsView, &QVGraphicsView::cancelSlideshow, this, &MainWindow::cancelSlideshow);
 
@@ -103,6 +308,7 @@ MainWindow::MainWindow(QWidget *parent, const QJsonObject &windowSessionState) :
 #ifdef Q_OS_MACOS
     actionManager.addCloneOfAction(contextMenu, "openwithplaceholder");
 #endif
+    actionManager.addCommandsMenu(contextMenu, this);
     actionManager.addCloneOfAction(contextMenu, "opencontainingfolder");
     actionManager.addCloneOfAction(contextMenu, "showfileinfo");
     contextMenu->addSeparator();
@@ -154,7 +360,6 @@ MainWindow::MainWindow(QWidget *parent, const QJsonObject &windowSessionState) :
     connect(&qvApp->getShortcutManager(), &ShortcutManager::shortcutsUpdated, this, &MainWindow::shortcutsUpdated);
     connect(&qvApp->getSettingsManager(), &SettingsManager::settingsUpdated, this, &MainWindow::settingsUpdated);
     settingsUpdated();
-    shortcutsUpdated();
 
     // Timer for delayed-load Open With menu
     populateOpenWithTimer = new QTimer(this);
@@ -216,7 +421,10 @@ void MainWindow::contextMenuEvent(QContextMenuEvent *event)
 
 void MainWindow::showEvent(QShowEvent *event)
 {
+    connect(windowHandle(), &QWindow::screenChanged, graphicsView, &QVGraphicsView::refreshDisplayColorSpace, Qt::UniqueConnection);
+
 #ifdef COCOA_LOADED
+    // Defer full size content view until after geometry restoration (see comment in closeEvent)
     QTimer::singleShot(0, this, [this]() {
         QVCocoaFunctions::setFullSizeContentView(this, true);
     });
@@ -229,7 +437,7 @@ void MainWindow::showEvent(QShowEvent *event)
     }
 
     syncCalculatedZoomMode();
-    syncNavigationResetsZoom();
+    syncStickyZoom();
     syncSortParameters();
 
     if (!sessionStateToLoad.isEmpty())
@@ -250,6 +458,12 @@ void MainWindow::closeEvent(QCloseEvent *event)
     isClosing = true;
 
 #ifdef COCOA_LOADED
+    // restoreGeometry tries to restore the client-area geometry captured by saveGeometry, but its
+    // validation logic clamps the restored height under the assumption that additional vertical
+    // space must be reserved for the titlebar. That assumption is not valid with full size content
+    // view, where the titlebar overlaps the client area. To properly round-trip the geometry of a
+    // full-height window, disable full size content view before saving the geometry, and when
+    // creating a window, restore its geometry before enabling full size content view.
     QVCocoaFunctions::setFullSizeContentView(this, false);
 #endif
 
@@ -279,6 +493,12 @@ void MainWindow::changeEvent(QEvent *event)
     QMainWindow::changeEvent(event);
 }
 
+void MainWindow::resizeEvent(QResizeEvent *event)
+{
+    QMainWindow::resizeEvent(event);
+    updateTitlebarBubbleText();
+}
+
 void MainWindow::paintEvent(QPaintEvent *event)
 {
     Q_UNUSED(event);
@@ -297,16 +517,41 @@ void MainWindow::paintEvent(QPaintEvent *event)
 
     if (viewportRect.isValid())
     {
-        const QColor &backgroundColor = customBackgroundColor.isValid() ? customBackgroundColor : painter.background().color();
-        painter.fillRect(viewportRect, backgroundColor);
-
-        if (getCurrentFileDetails().errorData.has_value())
+        if (checkerboardBackground && !checkerboardImageOnly && getIsPixmapLoaded())
         {
-            const QVImageCore::ErrorData &errorData = getCurrentFileDetails().errorData.value();
-            const QString errorMessage = tr("Error occurred opening\n%3\n%2 (Error %1)").arg(QString::number(errorData.errorNum), errorData.errorString, getCurrentFileDetails().fileInfo.fileName());
-            painter.setFont(font());
-            painter.setPen(Qv::getPerceivedBrightness(backgroundColor) > 0.5 ? QColorConstants::Black : QColorConstants::White);
-            painter.drawText(viewportRect, errorMessage, QTextOption(Qt::AlignCenter));
+            const int gridSize = 16;
+            const QColor darkColor = QColor(204, 204, 204);
+            const QColor lightColor = QColorConstants::White;
+            const int numHorizontalSquares = (viewportRect.width() + (gridSize - 1)) / gridSize;
+            const int numVerticalSquares = (viewportRect.height() + (gridSize - 1)) / gridSize;
+            for (int iY = 0; iY < numVerticalSquares; iY++)
+            {
+                for (int iX = 0; iX < numHorizontalSquares; iX++)
+                {
+                    const bool isDarkSquare = (iX % 2) != (iY % 2);
+                    painter.fillRect(
+                        viewportRect.x() + (iX * gridSize),
+                        viewportRect.y() + (iY * gridSize),
+                        gridSize,
+                        gridSize,
+                        isDarkSquare ? darkColor : lightColor
+                    );
+                }
+            }
+        }
+        else
+        {
+            const QColor &backgroundColor = customBackgroundColor.isValid() ? customBackgroundColor : painter.background().color();
+            painter.fillRect(viewportRect, backgroundColor);
+
+            if (getCurrentFileDetails().errorData.has_value())
+            {
+                const QVImageCore::ErrorData &errorData = getCurrentFileDetails().errorData.value();
+                const QString errorMessage = tr("Error occurred opening\n%3\n%2 (Error %1)").arg(QString::number(errorData.errorNum), errorData.errorString, getCurrentFileDetails().fileInfo.fileName());
+                painter.setFont(font());
+                painter.setPen(Qv::getPerceivedBrightness(backgroundColor) > 0.5 ? QColorConstants::Black : QColorConstants::White);
+                painter.drawText(viewportRect, errorMessage, QTextOption(Qt::AlignCenter));
+            }
         }
     }
 }
@@ -347,9 +592,9 @@ void MainWindow::pauseChanged()
     }
 }
 
-void MainWindow::openFile(const QString &fileName, const QString &baseDir)
+void MainWindow::openFile(const QString &fileName, const QString &baseDir, const std::optional<int> initialFrameNumber)
 {
-    graphicsView->loadFile(fileName, baseDir);
+    graphicsView->loadFile(fileName, baseDir, initialFrameNumber);
     cancelSlideshow();
 }
 
@@ -361,6 +606,10 @@ void MainWindow::settingsUpdated()
 
     //bgcolor
     customBackgroundColor = settingsManager.getBoolean("bgcolorenabled") ? QColor(settingsManager.getString("bgcolor")) : QColor();
+
+    //checkerboardbackground
+    checkerboardBackground = settingsManager.getBoolean("checkerboardbackground");
+    checkerboardImageOnly = settingsManager.getBoolean("checkerboardimageonly");
 
     // menubarenabled
     menuBarEnabled = settingsManager.getBoolean("menubarenabled");
@@ -377,6 +626,8 @@ void MainWindow::settingsUpdated()
 
     updateMenuBarVisible();
 
+    shortcutsUpdated();
+
     // repaint in case background color changed
     update();
 }
@@ -392,7 +643,20 @@ void MainWindow::shortcutsUpdated()
         if (action->shortcuts().contains(QKeySequence(Qt::Key_Escape)))
         {
             escShortcut->setKey({});
-            break;
+            return;
+        }
+    }
+    if (canRunCustomCommand())
+    {
+        const auto commands = qvApp->getSettingsManager().getSetting(CustomCommand::settingKey).toList();
+        for (const auto &value : commands)
+        {
+            const auto command = CustomCommand::fromVariant(value);
+            if (ShortcutManager::stringListToKeySequenceList(command.shortcuts).contains(QKeySequence(Qt::Key_Escape)))
+            {
+                escShortcut->setKey({});
+                return;
+            }
         }
     }
 }
@@ -441,10 +705,10 @@ void MainWindow::syncCalculatedZoomMode()
         action->setChecked(isFillWindow);
 }
 
-void MainWindow::syncNavigationResetsZoom()
+void MainWindow::syncStickyZoom()
 {
-    const bool value = graphicsView->getNavigationResetsZoom();
-    for (const auto &action : qvApp->getActionManager().getAllClonesOfAction("navresetszoom", this))
+    const bool value = graphicsView->getStickyZoom();
+    for (const auto &action : qvApp->getActionManager().getAllClonesOfAction("stickyzoom", this))
         action->setChecked(value);
 }
 
@@ -477,6 +741,10 @@ void MainWindow::disableActions()
                 {
                     clone->setEnabled(getIsPixmapLoaded());
                 }
+                else if (cloneData.last() == "framedisable")
+                {
+                    clone->setEnabled(getIsMovieLoaded() || getCurrentFileDetails().isMultiFrameImage);
+                }
                 else if (cloneData.last() == "gifdisable")
                 {
                     clone->setEnabled(getIsMovieLoaded());
@@ -496,6 +764,9 @@ void MainWindow::disableActions()
             }
         }
     }
+
+    emit customCommandAvailabilityChanged(canRunCustomCommand());
+    shortcutsUpdated();
 
     const auto &openWithMenus = qvApp->getActionManager().getAllClonesOfMenu("openwith", this);
     for (const auto &menu : openWithMenus)
@@ -517,13 +788,16 @@ void MainWindow::disableActions()
 
 void MainWindow::requestPopulateOpenWithMenu()
 {
-    openWithFutureWatcher.setFuture(QtConcurrent::run([&]{
-        const auto &curFilePath = getCurrentFileDetails().fileInfo.absoluteFilePath();
-        return OpenWith::getOpenWithItems(curFilePath);
-    }));
+    const QString filePath = getCurrentFileDetails().fileInfo.absoluteFilePath();
+    openWithFutureWatcher.setFuture(QtConcurrent::run(
+        [filePath]() -> QList<OpenWith::OpenWithItem> {
+            if (filePath.isEmpty()) return {};
+            return OpenWith::getOpenWithItems(filePath);
+        }
+    ));
 }
 
-void MainWindow::populateOpenWithMenu(const QList<OpenWith::OpenWithItem> openWithItems)
+void MainWindow::populateOpenWithMenu(const QList<OpenWith::OpenWithItem> &openWithItems)
 {
     for (int i = 0; i < qvApp->getActionManager().getOpenWithMaxLength(); i++)
     {
@@ -565,7 +839,8 @@ void MainWindow::refreshProperties()
     info->setInfo(
         fileDetails.fileInfo,
         fileDetails.baseImageSize,
-        fileDetails.isMovieLoaded ? graphicsView->getLoadedMovie().frameCount() : 0
+        fileDetails.isMovieLoaded ? graphicsView->getLoadedMovie().frameCount() : fileDetails.frameCount,
+        fileDetails.isMovieLoaded ? graphicsView->getLoadedMovie().currentFrameNumber() : fileDetails.frameNumber
     );
 }
 
@@ -630,10 +905,14 @@ void MainWindow::buildWindowTitle()
         }
     }
 
+    const bool titleChanged = newString != windowTitle();
     setWindowTitle(newString);
 
     // Update fullscreen label to titlebar text as well
     ui->fullscreenLabel->setText(newString);
+
+    if (titleChanged)
+        revealTitlebarBubble();
 }
 
 void MainWindow::updateWindowFilePath()
@@ -656,6 +935,33 @@ void MainWindow::updateMenuBarVisible()
 #endif
     const auto isImmersive = [&]() { return getTitlebarHidden() || windowState().testFlag(Qt::WindowFullScreen); };
     menuBar()->setVisible(alwaysVisible || (menuBarEnabled && !(hideWhenImmersive && isImmersive())));
+}
+
+void MainWindow::updateTitlebarBubbleText()
+{
+    const int horizontalMargin = titlebarBubble->pos().x() * 2;
+    const int horizontalPadding = titlebarBubble->contentsMargins().left() + titlebarBubble->contentsMargins().right();
+    const int availableTextWidth = qMax(graphicsView->width() - horizontalMargin - horizontalPadding, 0);
+    titlebarBubble->setText(titlebarBubble->fontMetrics().elidedText(windowTitle(), Qt::ElideRight, availableTextWidth));
+    titlebarBubble->adjustSize();
+}
+
+void MainWindow::revealTitlebarBubble()
+{
+    titlebarBubbleHideTimer->stop();
+    titlebarBubbleHideAnimation->stop();
+
+    const bool shouldShow = !windowTitle().isEmpty() && !slideshowTimer->isActive() && getTitlebarHidden();
+    if (!shouldShow)
+    {
+        titlebarBubble->hide();
+        return;
+    }
+
+    updateTitlebarBubbleText();
+    titlebarBubbleOpacityEffect->setOpacity(titlebarBubbleHideAnimation->startValue().toDouble());
+    titlebarBubble->show();
+    titlebarBubbleHideTimer->start();
 }
 
 bool MainWindow::getWindowOnTop() const
@@ -702,6 +1008,7 @@ void MainWindow::setTitlebarHidden(const bool shouldHide)
 
     updateWindowFilePath();
     updateMenuBarVisible();
+    revealTitlebarBubble();
     update();
     graphicsView->fitOrConstrainImage();
 }
@@ -749,7 +1056,7 @@ void MainWindow::setWindowSize(const bool isReapplying, const bool isExplicitReq
     const QSize screenSize = currentScreen->size();
     const QSize minWindowSize = (screenSize * minWindowResizedPercentage).boundedTo(hardLimitSize);
     const QSize maxWindowSize = (screenSize * qMax(maxWindowResizedPercentage, minWindowResizedPercentage)).boundedTo(hardLimitSize);
-    const bool isZoomFixed = (!graphicsView->getNavigationResetsZoom() || isReapplying) && !graphicsView->getCalculatedZoomMode().has_value();
+    const bool isZoomFixed = (graphicsView->getStickyZoom() || isReapplying) && !graphicsView->getCalculatedZoomMode().has_value();
     const QSizeF imageSize = graphicsView->getEffectiveOriginalSize() * (isZoomFixed ? graphicsView->getZoomLevel() : 1.0);
     const int fitOverscan = graphicsView->getFitOverscan();
     const QSize fitOverscanSize = QSize(fitOverscan * 2, fitOverscan * 2);
@@ -844,6 +1151,9 @@ const QJsonObject MainWindow::getSessionState() const
 
         if (getCurrentFileDetails().folderFileInfoList.getIsRecursive())
             state["baseDir"] = getCurrentFileDetails().folderFileInfoList.getBaseDir();
+
+        if (getCurrentFileDetails().isMultiFrameImage)
+            state["frameNumber"] = getCurrentFileDetails().frameNumber;
     }
 
     state["graphicsView"] = graphicsView->getSessionState();
@@ -872,8 +1182,9 @@ void MainWindow::loadSessionState(const QJsonObject &state, const bool isInitial
     const QString baseDir = state.contains("baseDir") ? state["baseDir"].toString() : "";
     if (!path.isEmpty())
     {
+        const auto initialFrameNumber = state.contains("frameNumber") ? std::optional(state["frameNumber"].toInt()) : std::nullopt;
         graphicsView->setLoadIsFromSessionRestore(true);
-        openFile(path, baseDir);
+        openFile(path, baseDir, initialFrameNumber);
     }
 }
 
@@ -884,67 +1195,107 @@ void MainWindow::setJustLaunchedWithImage(bool value)
 
 void MainWindow::openUrl(const QUrl &url)
 {
-    if (!url.isValid()) {
+    if (!url.isValid())
+    {
         QMessageBox::critical(this, tr("Error"), tr("Error: URL is invalid"));
         return;
     }
 
-    auto request = QNetworkRequest(url);
+    const auto showFileError = [this](const QString &error) {
+        QMessageBox::critical(this, tr("Error"), tr("Error saving temporary file: %1").arg(error));
+    };
+
+    auto *tempFile = new UrlDownload;
+    tempFile->setFileTemplate(temporaryImageFileTemplate());
+    if (!tempFile->open())
+    {
+        const auto error = tempFile->errorString();
+        delete tempFile;
+        showFileError(error);
+        return;
+    }
+
+    QNetworkRequest request(url);
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     auto *reply = networkAccessManager.get(request);
-    auto *progressDialog = new QProgressDialog(tr("Downloading image..."), tr("Cancel"), 0, 100);
+    reply->setReadBufferSize(256 * 1024);
+    tempFile->setParent(reply);
+
+    auto *progressDialog = new QProgressDialog(tr("Downloading image..."), tr("Cancel"), 0, 0, this);
     progressDialog->setWindowFlag(Qt::WindowContextHelpButtonHint, false);
     progressDialog->setAutoClose(false);
     progressDialog->setAutoReset(false);
     progressDialog->setWindowTitle(tr("Open URL..."));
-    progressDialog->open();
 
-    connect(progressDialog, &QProgressDialog::canceled, reply, [reply]{
-        reply->abort();
+    const auto writeAvailableData = [reply, tempFile] {
+        const auto bytes = reply->readAll();
+        if (tempFile->write(bytes) == bytes.size())
+            return true;
+        tempFile->writeError = tempFile->errorString();
+        return false;
+    };
+
+    connect(progressDialog, &QProgressDialog::canceled, reply, &QNetworkReply::abort);
+    connect(reply, &QNetworkReply::readyRead, reply, [reply, writeAvailableData] {
+        if (!writeAvailableData())
+            reply->abort();
     });
-
-    connect(reply, &QNetworkReply::downloadProgress, progressDialog, [progressDialog](qreal bytesReceived, qreal bytesTotal){
-        auto percent = (bytesReceived/bytesTotal)*100;
-        progressDialog->setValue(qRound(percent));
-    });
-
-    connect(reply, &QNetworkReply::finished, progressDialog, [progressDialog, reply, this]{
-        if (reply->error())
+    connect(reply, &QNetworkReply::downloadProgress, progressDialog, [progressDialog](qint64 bytesReceived, qint64 bytesTotal) {
+        if (bytesTotal > 0)
         {
-            progressDialog->close();
-            QMessageBox::critical(this, tr("Error"), tr("Error ") + QString::number(reply->error()) + ": " + reply->errorString());
-
-            progressDialog->deleteLater();
-            return;
+            progressDialog->setMaximum(100);
+            progressDialog->setValue(qRound(100.0 * bytesReceived / bytesTotal));
         }
+        else
+            progressDialog->setMaximum(0);
+    });
+    connect(reply, &QNetworkReply::finished, progressDialog, [this, reply, tempFile, progressDialog, writeAvailableData, showFileError] {
+        progressDialog->hide();
+        progressDialog->deleteLater();
+        reply->deleteLater();
+        if (isClosing)
+            return;
 
-        progressDialog->setMaximum(0);
-
-        auto *tempFile = new QTemporaryFile(this);
-        tempFile->setFileTemplate(QDir::tempPath() + "/" + qvApp->applicationName() + ".XXXXXX.png");
-
-        auto *saveFutureWatcher = new QFutureWatcher<bool>();
-        connect(saveFutureWatcher, &QFutureWatcher<bool>::finished, this, [progressDialog, tempFile, saveFutureWatcher, this](){
-            progressDialog->close();
-            if (saveFutureWatcher->result())
+        QByteArray format;
+        QString imageError;
+        if (reply->error() == QNetworkReply::NoError && writeAvailableData())
+        {
+            if (tempFile->flush() && tempFile->seek(0))
             {
-                if (tempFile->open())
-                {
-                    openFile(tempFile->fileName());
-                }
+                QImageReader reader(tempFile);
+                if (reader.canRead())
+                    format = reader.format();
+                if (format.isEmpty())
+                    imageError = reader.errorString();
             }
             else
-            {
-                QMessageBox::critical(this, tr("Error"), tr("Error: Invalid image"));
-                tempFile->deleteLater();
-            }
-            progressDialog->deleteLater();
-            saveFutureWatcher->deleteLater();
-        });
+                tempFile->writeError = tempFile->errorString();
+        }
+        tempFile->close();
 
-        saveFutureWatcher->setFuture(QtConcurrent::run([reply, tempFile]{
-            return QImage::fromData(reply->readAll()).save(tempFile, "png");
-        }));
+        if (!tempFile->writeError.isEmpty())
+            showFileError(tempFile->writeError);
+        else if (reply->error() == QNetworkReply::OperationCanceledError)
+            return;
+        else if (reply->error() != QNetworkReply::NoError)
+            QMessageBox::critical(this, tr("Error"), reply->errorString());
+        else if (format.isEmpty())
+            QMessageBox::critical(this, tr("Error"), imageError);
+        else
+        {
+            if (!tempFile->rename(tempFile->fileName() + QLatin1Char('.') + QString::fromLatin1(format)))
+            {
+                showFileError(tempFile->errorString());
+                return;
+            }
+
+            // Keep the file available to other qView windows until the application exits.
+            tempFile->setParent(qvApp);
+
+            openFile(tempFile->fileName());
+        }
     });
+    progressDialog->open();
 }
 
 void MainWindow::pickUrl()
@@ -968,6 +1319,80 @@ void MainWindow::pickUrl()
 void MainWindow::reloadFile()
 {
     graphicsView->reloadFile();
+}
+
+bool MainWindow::canRunCustomCommand() const
+{
+    return getIsPixmapLoaded() && !getCurrentFileDetails().fileInfo.filePath().isEmpty();
+}
+
+void MainWindow::showStatusMessage(const QString &message)
+{
+    statusMessageOverlay->appendMessage(message);
+}
+
+void MainWindow::runCustomCommand(const CustomCommand &command)
+{
+    if (!canRunCustomCommand() || command.program.isEmpty())
+        return;
+
+    const auto file = getCurrentFileDetails().fileInfo;
+    if (command.confirm && QMessageBox::question(
+        this,
+        tr("Run Command"),
+        tr("Run \"%1\" on \"%2\"?").arg(command.name, file.fileName()),
+        QMessageBox::Yes | QMessageBox::No,
+        QMessageBox::No
+    ) != QMessageBox::Yes)
+        return;
+
+    if (command.program == CustomCommand::scriptTextProgram)
+    {
+        QVScriptRunner::runText(*this, command.arguments);
+        return;
+    }
+
+    if (command.program == CustomCommand::scriptFileProgram)
+    {
+        QVScriptRunner::runFile(*this, file.absoluteDir().absoluteFilePath(command.arguments));
+        return;
+    }
+
+    // Substitute after splitting so the path is never interpreted as argument syntax.
+    auto arguments = QProcess::splitCommand(command.arguments);
+    const auto filePath = QDir::toNativeSeparators(file.absoluteFilePath());
+    for (auto &argument : arguments)
+        argument.replace(CustomCommand::filePathPlaceholder, filePath);
+
+    auto *launch = new QFutureWatcher<QString>(qvApp);
+    connect(launch, &QFutureWatcher<QString>::finished, qvApp, [launch, window = QPointer<MainWindow>(this), name = command.name] {
+        const auto detail = launch->result();
+        launch->deleteLater();
+        if (detail.isEmpty() || qvApp->getIsApplicationQuitting())
+            return;
+
+        auto *message = new QMessageBox(
+            QMessageBox::Critical,
+            tr("Could Not Run Command"),
+            tr("Could not start \"%1\".\n%2").arg(name, detail),
+            QMessageBox::Ok,
+            window
+        );
+        message->setTextFormat(Qt::PlainText);
+        message->setAttribute(Qt::WA_DeleteOnClose);
+        message->open();
+    });
+
+    launch->setFuture(QtConcurrent::run([program = command.program, arguments, directory = file.absolutePath()] {
+        QProcess process;
+        process.setProgram(program);
+        process.setArguments(arguments);
+        process.setWorkingDirectory(directory);
+        process.setStandardInputFile(QProcess::nullDevice());
+        process.setStandardOutputFile(QProcess::nullDevice());
+        process.setStandardErrorFile(QProcess::nullDevice());
+        return process.startDetached() ? QString() : process.errorString();
+    }));
 }
 
 void MainWindow::openWith(const OpenWith::OpenWithItem &openWithItem)
@@ -1147,11 +1572,16 @@ void MainWindow::copy()
     QApplication::clipboard()->setMimeData(mimeData);
 }
 
-void MainWindow::paste()
+void MainWindow::paste(MainWindow *window)
 {
-    const QMimeData *mimeData = QApplication::clipboard()->mimeData();
+    const auto *clipboard = QApplication::clipboard();
+    const QMimeData *mimeData = clipboard->mimeData();
     if (mimeData == nullptr)
         return;
+
+    const auto targetWindow = [window] {
+        return window ? window : qvApp->getMainWindow(false);
+    };
 
     if (mimeData->hasText())
     {
@@ -1159,12 +1589,56 @@ void MainWindow::paste()
 
         if (url.isValid() && (url.scheme() == "http" || url.scheme() == "https"))
         {
-            openUrl(url);
+            targetWindow()->openUrl(url);
             return;
         }
     }
 
-    graphicsView->loadMimeData(mimeData);
+    if (mimeData->hasUrls())
+    {
+        targetWindow()->graphicsView->loadMimeData(mimeData);
+        return;
+    }
+
+    const QImage image = clipboard->image();
+    if (image.isNull())
+        return;
+
+    auto tempFile = std::make_unique<QTemporaryFile>(temporaryImageFileTemplate());
+    const auto showFileError = [window](const QString &error) {
+        auto *dialogParent = window ? window : QApplication::activeWindow();
+        QMessageBox::critical(dialogParent, tr("Error"), tr("Error saving temporary file: %1").arg(error));
+    };
+    if (!tempFile->open())
+    {
+        showFileError(tempFile->errorString());
+        return;
+    }
+
+    QImageWriter writer(tempFile.get(), "png");
+    if (!writer.write(image))
+    {
+        showFileError(writer.errorString());
+        return;
+    }
+    if (!tempFile->flush())
+    {
+        showFileError(tempFile->errorString());
+        return;
+    }
+
+    tempFile->close();
+    // Renaming releases the native handle while keeping automatic removal enabled.
+    const auto path = tempFile->fileName() + ".png";
+    if (!tempFile->rename(path))
+    {
+        showFileError(tempFile->errorString());
+        return;
+    }
+
+    tempFile->setParent(qvApp);
+    tempFile.release();
+    targetWindow()->openFile(path);
 }
 
 void MainWindow::rename()
@@ -1221,9 +1695,9 @@ void MainWindow::setFillWindow(const bool value)
     graphicsView->setCalculatedZoomMode(value ? std::optional(Qv::CalculatedZoomMode::FillWindow) : std::nullopt);
 }
 
-void MainWindow::setNavigationResetsZoom(const bool value)
+void MainWindow::setStickyZoom(const bool value)
 {
-    graphicsView->setNavigationResetsZoom(value);
+    graphicsView->setStickyZoom(value);
 }
 
 void MainWindow::setSortMode(const Qv::SortMode mode)
@@ -1272,6 +1746,16 @@ void MainWindow::resetTransformation()
 void MainWindow::firstFile()
 {
     graphicsView->goToFile(Qv::GoToFileMode::First);
+}
+
+void MainWindow::jumpBack()
+{
+    graphicsView->goToFile(Qv::GoToFileMode::JumpBack);
+}
+
+void MainWindow::jumpForward()
+{
+    graphicsView->goToFile(Qv::GoToFileMode::JumpForward);
 }
 
 void MainWindow::previousFile()

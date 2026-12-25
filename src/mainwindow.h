@@ -16,6 +16,13 @@ namespace Ui {
 class MainWindow;
 }
 
+struct CustomCommand;
+
+class QLabel;
+class StatusMessageOverlay;
+class QGraphicsOpacityEffect;
+class QPropertyAnimation;
+
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
@@ -38,7 +45,7 @@ public:
 
     void requestPopulateOpenWithMenu();
 
-    void populateOpenWithMenu(const QList<OpenWith::OpenWithItem> openWithItems);
+    void populateOpenWithMenu(const QList<OpenWith::OpenWithItem> &openWithItems);
 
     void refreshProperties();
 
@@ -74,6 +81,10 @@ public:
 
     void openContainingFolder();
 
+    bool canRunCustomCommand() const;
+    void showStatusMessage(const QString &message);
+    void runCustomCommand(const CustomCommand &command);
+
     void openWith(const OpenWith::OpenWithItem &exec);
 
     void showFileInfo();
@@ -86,7 +97,7 @@ public:
 
     void copy();
 
-    void paste();
+    static void paste(MainWindow *window);
 
     void rename();
 
@@ -102,7 +113,11 @@ public:
 
     void setFillWindow(const bool value);
 
-    void setNavigationResetsZoom(const bool value);
+    bool getStickyZoom() const { return graphicsView->getStickyZoom(); }
+    Qv::SortMode getSortMode() const { return graphicsView->getSortMode(); }
+    bool getSortDescending() const { return graphicsView->getSortDescending(); }
+
+    void setStickyZoom(const bool value);
 
     void setSortMode(const Qv::SortMode mode);
 
@@ -120,9 +135,13 @@ public:
 
     void firstFile();
 
+    void jumpBack();
+
     void previousFile();
 
     void nextFile();
+
+    void jumpForward();
 
     void lastFile();
 
@@ -165,7 +184,7 @@ public:
     bool getIsClosing() const { return isClosing; }
 
 public slots:
-    void openFile(const QString &fileName, const QString &baseDir = "");
+    void openFile(const QString &fileName, const QString &baseDir = "", std::optional<int> initialFrameNumber = {});
 
     void toggleSlideshow();
 
@@ -173,17 +192,20 @@ public slots:
 
     void cancelSlideshow();
 
-    void fileChanged(const bool isRestoringState);
+    void fileChanged(bool isRestoringState);
 
     void zoomLevelChanged();
 
     void syncCalculatedZoomMode();
 
-    void syncNavigationResetsZoom();
+    void syncStickyZoom();
 
     void syncSortParameters();
 
     void disableActions();
+
+signals:
+    void customCommandAvailabilityChanged(bool available);
 
 protected:
     bool event(QEvent *event) override;
@@ -196,6 +218,8 @@ protected:
 
     void changeEvent(QEvent *event) override;
 
+    void resizeEvent(QResizeEvent *event) override;
+
     void paintEvent(QPaintEvent *event) override;
 
     void fullscreenChanged();
@@ -207,8 +231,18 @@ protected slots:
     void shortcutsUpdated();
 
 private:
+    void updateTitlebarBubbleText();
+
+    void revealTitlebarBubble();
+
     Ui::MainWindow *ui;
     QVGraphicsView *graphicsView;
+
+    StatusMessageOverlay *statusMessageOverlay;
+    QLabel *titlebarBubble;
+    QGraphicsOpacityEffect *titlebarBubbleOpacityEffect;
+    QTimer *titlebarBubbleHideTimer;
+    QPropertyAnimation *titlebarBubbleHideAnimation;
 
     QMenu *contextMenu;
     QMenu *virtualMenu;
@@ -221,6 +255,8 @@ private:
     QVInfoDialog *info;
 
     QColor customBackgroundColor;
+    bool checkerboardBackground {false};
+    bool checkerboardImageOnly {false};
     bool menuBarEnabled {false};
 
     QJsonObject sessionStateToLoad;

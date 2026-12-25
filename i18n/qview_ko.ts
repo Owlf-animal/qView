@@ -40,6 +40,10 @@
         <translation>없음</translation>
     </message>
     <message>
+        <source>Commands</source>
+        <translation>명령</translation>
+    </message>
+    <message>
         <source>Open With</source>
         <translation>다음으로 열기</translation>
     </message>
@@ -188,8 +192,8 @@
         <translation>화면 가득 채우기</translation>
     </message>
     <message>
-        <source>&amp;Navigation Resets Zoom</source>
-        <translation>탐색 시 확대/축소 초기화</translation>
+        <source>&amp;Sticky Zoom</source>
+        <translation>줌 유지</translation>
     </message>
     <message>
         <source>Rotate &amp;Right</source>
@@ -230,6 +234,14 @@
     <message>
         <source>&amp;First File</source>
         <translation>처음 파일</translation>
+    </message>
+    <message>
+        <source>Jump &amp;Back</source>
+        <translation>뒤로 건너뛰기</translation>
+    </message>
+    <message>
+        <source>Jump F&amp;orward</source>
+        <translation>앞으로 건너뛰기</translation>
     </message>
     <message>
         <source>Previous Fi&amp;le</source>
@@ -370,6 +382,10 @@
         <translation>오류: 유효하지 않은 URL</translation>
     </message>
     <message>
+        <source>Error saving temporary file: %1</source>
+        <translation>임시 파일을 저장하는 중 오류가 발생했습니다: %1</translation>
+    </message>
+    <message>
         <source>Downloading image...</source>
         <translation>이미지를 내려받는 중...</translation>
     </message>
@@ -382,16 +398,26 @@
         <translation>URL 열기...</translation>
     </message>
     <message>
-        <source>Error </source>
-        <translation>오류 </translation>
-    </message>
-    <message>
-        <source>Error: Invalid image</source>
-        <translation>오류: 유효하지 않은 이미지</translation>
-    </message>
-    <message>
         <source>URL of a supported image file:</source>
         <translation>지원되는 이미지 파일의 URL:</translation>
+    </message>
+    <message>
+        <source>Run Command</source>
+        <translation>명령 실행</translation>
+    </message>
+    <message>
+        <source>Run &quot;%1&quot; on &quot;%2&quot;?</source>
+        <translation>“%2”에 대해 “%1”을(를) 실행하시겠습니까?</translation>
+    </message>
+    <message>
+        <source>Could Not Run Command</source>
+        <translation>명령을 실행할 수 없음</translation>
+    </message>
+    <message>
+        <source>Could not start &quot;%1&quot;.
+%2</source>
+        <translation>“%1”을(를) 시작할 수 없습니다.
+%2</translation>
     </message>
     <message>
         <source>Can&apos;t delete %1:
@@ -603,7 +629,7 @@ No write permission or file is read-only.</source>
         <translation>종횡비:</translation>
     </message>
     <message>
-        <source>Frames:</source>
+        <source>Frame:</source>
         <translation>프레임:</translation>
     </message>
     <message>
@@ -845,8 +871,8 @@ No write permission or file is read-only.</source>
         <translation> 픽셀 오버스캔</translation>
     </message>
     <message>
-        <source>Navigation resets zoom</source>
-        <translation>탐색 시 확대/축소 초기화</translation>
+        <source>Sticky zoom</source>
+        <translation>줌 유지</translation>
     </message>
     <message>
         <source>&amp;Constrain image position</source>
@@ -887,6 +913,10 @@ No write permission or file is read-only.</source>
     <message>
         <source>Preloading:</source>
         <translation>사전 로드:</translation>
+    </message>
+    <message>
+        <source>Jump distance:</source>
+        <translation>이동할 이미지 수:</translation>
     </message>
     <message>
         <source>Navigation speed:</source>
@@ -1098,6 +1128,10 @@ No write permission or file is read-only.</source>
         <translation>형식</translation>
     </message>
     <message>
+        <source>Commands</source>
+        <translation>명령</translation>
+    </message>
+    <message>
         <source>System Language</source>
         <translation>시스템 언어</translation>
     </message>
@@ -1269,6 +1303,82 @@ No write permission or file is read-only.</source>
         <source>Navigate</source>
         <translation>탐색</translation>
     </message>
+    <message>
+        <source>Program</source>
+        <translation>프로그램</translation>
+    </message>
+    <message>
+        <source>Arguments</source>
+        <translation>인수</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>추가</translation>
+    </message>
+    <message>
+        <source>Edit</source>
+        <translation>편집</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>제거</translation>
+    </message>
+    <message>
+        <source>Move Up</source>
+        <translation>위로 이동</translation>
+    </message>
+    <message>
+        <source>Move Down</source>
+        <translation>아래로 이동</translation>
+    </message>
+    <message>
+        <source>Add Command</source>
+        <translation>명령 추가</translation>
+    </message>
+    <message>
+        <source>Edit Command</source>
+        <translation>명령 편집</translation>
+    </message>
+    <message>
+        <source>Browse...</source>
+        <translation>찾아보기...</translation>
+    </message>
+    <message>
+        <source>Choose Program</source>
+        <translation>프로그램 선택</translation>
+    </message>
+    <message>
+        <source>Open Application Bundle</source>
+        <translation>앱 번들 열기</translation>
+    </message>
+    <message>
+        <source>Application bundles cannot be run directly. Use /usr/bin/open to launch this app and replace the existing arguments?</source>
+        <translation>앱 번들은 직접 실행할 수 없습니다. /usr/bin/open으로 이 앱을 실행하고 기존 인수를 바꾸시겠습니까?</translation>
+    </message>
+    <message>
+        <source>Insert Placeholder</source>
+        <translation>자리표시자 삽입</translation>
+    </message>
+    <message>
+        <source>File Path</source>
+        <translation>파일 경로</translation>
+    </message>
+    <message>
+        <source>Prompt for confirmation before running</source>
+        <translation>실행 전에 확인 요청</translation>
+    </message>
+    <message>
+        <source>Options</source>
+        <translation>옵션</translation>
+    </message>
+    <message>
+        <source>Remove Command</source>
+        <translation>명령 제거</translation>
+    </message>
+    <message>
+        <source>Remove &quot;%1&quot;?</source>
+        <translation>“%1”을(를) 제거하시겠습니까?</translation>
+    </message>
 </context>
 <context>
     <name>QVRenameDialog</name>
@@ -1398,12 +1508,20 @@ No write permission or file is read-only.</source>
         <translation>처음 파일</translation>
     </message>
     <message>
+        <source>Jump Back</source>
+        <translation>뒤로 건너뛰기</translation>
+    </message>
+    <message>
         <source>Previous File</source>
         <translation>이전 파일</translation>
     </message>
     <message>
         <source>Next File</source>
         <translation>다음 파일</translation>
+    </message>
+    <message>
+        <source>Jump Forward</source>
+        <translation>앞으로 건너뛰기</translation>
     </message>
     <message>
         <source>Last File</source>
@@ -1438,8 +1556,8 @@ No write permission or file is read-only.</source>
         <translation>화면 가득 채우기</translation>
     </message>
     <message>
-        <source>Navigation Resets Zoom</source>
-        <translation>탐색 시 확대/축소 초기화</translation>
+        <source>Sticky Zoom</source>
+        <translation>줌 유지</translation>
     </message>
     <message>
         <source>Rotate Right</source>

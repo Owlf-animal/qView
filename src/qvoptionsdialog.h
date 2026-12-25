@@ -9,7 +9,6 @@
 #include <QComboBox>
 #include <QSpinBox>
 #include <QTableWidget>
-#include <QPushButton>
 
 namespace Ui {
 class QVOptionsDialog;
@@ -43,6 +42,12 @@ protected:
     void syncSpinBox(QSpinBox *spinBox, const QString &key, bool defaults = false, bool makeConnection = false);
     void syncDoubleSpinBox(QDoubleSpinBox *doubleSpinBox, const QString &key, bool defaults = false, bool makeConnection = false);
     void syncLineEdit(QLineEdit *lineEdit, const QString &key, bool defaults = false, bool makeConnection = false);
+    void setupCommandsPage();
+    void updateCommandsTable(int selectedRow = -1);
+    void editCommand(int row);
+    void removeCommand();
+    void moveCommand(int offset);
+    QString findShortcutConflict(const QKeySequence &sequence, int exemptAction, int exemptCommand) const;
     void syncShortcuts(bool defaults = false);
     void updateShortcutsTable();
     void syncFormats(bool defaults = false);
@@ -73,8 +78,6 @@ private slots:
     void shortcutCellDoubleClicked(int row, int column);
 
     void buttonBoxClicked(QAbstractButton *button);
-    void exportSettingsClicked();
-    void importSettingsClicked();
 
     void bgColorCheckboxCheckStateChanged(Qt::CheckState state);
 
@@ -99,12 +102,11 @@ private slots:
 private:
     Ui::QVOptionsDialog *ui;
 
-    QPushButton *exportButton;
-    QPushButton *importButton;
-
     QHash<QString, QVariant> transientSettings;
 
     QList<QStringList> transientShortcuts;
+    QVariantList transientCommands;
+    QTableWidget *commandsTable;
 
     QSet<QString> transientDisabledFileExtensions;
 

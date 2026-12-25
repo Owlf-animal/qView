@@ -27,6 +27,10 @@ public:
         int loadedIndexInFolder = -1;
         bool isPixmapLoaded = false;
         bool isMovieLoaded = false;
+        int frameCount = 1;
+        int frameNumber = 0;
+        bool isMultiFrameImage = false;
+        // Invalid QSize() when no image is loaded, including load errors.
         QSize baseImageSize;
         QSize loadedPixmapSize;
         QColorSpace targetColorSpace;
@@ -42,7 +46,7 @@ public:
 
     explicit QVImageCore(QObject *parent = nullptr);
 
-    void loadFile(const QString &fileName, bool isReloading = false, const QString &baseDir = "", bool debouncePreloading = false);
+    void loadFile(const QString &fileName, bool isReloading = false, const QString &baseDir = "", bool debouncePreloading = false, std::optional<int> initialFrameNumber = {});
     void closeImage(const bool stayInDir = false);
     GoToFileResult goToFile(const Qv::GoToFileMode mode, const int index = 0);
     void markFolderInfoDirty() { folderInfoDirty = true; }
@@ -53,21 +57,27 @@ public:
     void setSortDescending(const bool descending) { fileEnumerator.setSortDescending(descending); }
 
     void settingsUpdated();
+    void refreshDisplayColorSpace();
 
     void jumpToNextFrame();
     void jumpToPreviousFrame();
     void setPaused(bool desiredState);
     void setSpeed(int desiredSpeed);
 
-    QPixmap scaleExpensively(const QSizeF desiredSize);
+    QPixmap scaleExpensively(const QSize size);
 
+    const QImage& getSourceImage() const { return sourceImage; }
     const QPixmap& getLoadedPixmap() const { return loadedPixmap; }
     const QVMovie& getLoadedMovie() const { return loadedMovie; }
     const FileDetails& getCurrentFileDetails() const { return currentFileDetails; }
     bool hasFileOrPendingLoad() const { return fileOrLoadPending; }
 
 signals:
-    void animatedFrameChanged(QRect rect);
+    void pixmapChanged();
+
+    void pageSizeChanging();
+
+    void pageSizeChanged();
 
     void fileChanging();
 
@@ -79,17 +89,21 @@ protected:
     void loadPixmap(const ReadData &readData);
     void loadEmptyPixmap();
     void updateFolderInfo(QString dirPath = QString());
-    QList<QVImageLoader::DesiredImage> getDesiredImages(bool includePreloads = true) const;
+    QList<QVImageLoader::DesiredImage> getDesiredImages(const QString &targetPath, int loadedIndex, bool includePreloads) const;
     void refreshDesiredImages(bool includePreloads = true);
     QColorSpace getTargetColorSpace() const;
     QColorSpace detectDisplayColorSpace() const;
     static void handleColorSpaceConversion(QImage &image, const QColorSpace &targetColorSpace);
 
 private:
+    void updateLoadedPixmap();
+    void jumpToImageFrame(int direction);
+
     QVFileEnumerator fileEnumerator {this};
     QVImageLoader imageLoader {this};
     QTimer preloadDebounceTimer {this};
 
+    QImage sourceImage;
     QPixmap loadedPixmap;
     QVMovie loadedMovie;
 
@@ -97,6 +111,7 @@ private:
 
     Qv::PreloadMode preloadingMode {Qv::PreloadMode::Adjacent};
     Qv::ColorSpaceConversion colorSpaceConversion {Qv::ColorSpaceConversion::AutoDetect};
+    bool autoPlayMultiPage {false};
 
     int largestDimension {1920};
 

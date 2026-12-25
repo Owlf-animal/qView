@@ -129,11 +129,22 @@
            </widget>
           </item>
           <item row="1" column="1">
-           <widget class="QCheckBox" name="checkerboardBackgroundCheckbox">
-            <property name="text">
-             <string>Checkerboard when image loaded</string>
-            </property>
-           </widget>
+           <layout class="QVBoxLayout" name="checkerboardLayout">
+            <item>
+             <widget class="QCheckBox" name="checkerboardBackgroundCheckbox">
+              <property name="text">
+               <string>Checkerboard when image loaded</string>
+              </property>
+             </widget>
+            </item>
+            <item>
+             <widget class="QCheckBox" name="checkerboardImageOnlyCheckbox">
+              <property name="text">
+               <string>Checkerboard only behind the image</string>
+              </property>
+             </widget>
+            </item>
+           </layout>
           </item>
           <item row="2" column="1">
            <spacer name="horizontalSpacer_12">
@@ -241,12 +252,6 @@
             <property name="suffix">
              <string>% of screen size</string>
             </property>
-            <property name="minimum">
-             <number>0</number>
-            </property>
-            <property name="maximum">
-             <number>100</number>
-            </property>
             <property name="singleStep">
              <number>5</number>
             </property>
@@ -272,12 +277,6 @@
             </property>
             <property name="suffix">
              <string>% of screen size</string>
-            </property>
-            <property name="minimum">
-             <number>0</number>
-            </property>
-            <property name="maximum">
-             <number>100</number>
             </property>
             <property name="singleStep">
              <number>5</number>
@@ -473,12 +472,6 @@
             <property name="suffix">
              <string>%</string>
             </property>
-            <property name="minimum">
-             <number>100</number>
-            </property>
-            <property name="maximum">
-             <number>6400</number>
-            </property>
             <property name="singleStep">
              <number>25</number>
             </property>
@@ -517,12 +510,6 @@
             </property>
             <property name="suffix">
              <string>%</string>
-            </property>
-            <property name="minimum">
-             <number>1</number>
-            </property>
-            <property name="maximum">
-             <number>200</number>
             </property>
             <property name="singleStep">
              <number>5</number>
@@ -593,12 +580,6 @@
             <property name="suffix">
              <string>%</string>
             </property>
-            <property name="minimum">
-             <number>100</number>
-            </property>
-            <property name="maximum">
-             <number>800</number>
-            </property>
             <property name="singleStep">
              <number>25</number>
             </property>
@@ -612,18 +593,12 @@
             <property name="suffix">
              <string> pixel overscan</string>
             </property>
-            <property name="minimum">
-             <number>-5</number>
-            </property>
-            <property name="maximum">
-             <number>5</number>
-            </property>
            </widget>
           </item>
           <item row="11" column="1">
-           <widget class="QCheckBox" name="navResetsZoomCheckbox">
+           <widget class="QCheckBox" name="stickyZoomCheckbox">
             <property name="text">
-             <string>Navigation resets zoom</string>
+             <string>Sticky zoom</string>
             </property>
            </widget>
           </item>
@@ -702,6 +677,13 @@
           </item>
           <item row="18" column="1">
            <widget class="QComboBox" name="colorSpaceConversionComboBox"/>
+          </item>
+          <item row="19" column="1">
+           <widget class="QCheckBox" name="autoPlayMultiPageCheckbox">
+            <property name="text">
+             <string>Auto-play multi-page images</string>
+            </property>
+           </widget>
           </item>
          </layout>
         </widget>
@@ -818,23 +800,43 @@
            </widget>
           </item>
           <item row="6" column="0">
+           <widget class="QLabel" name="jumpDistanceLabel">
+            <property name="text">
+             <string>Jump distance:</string>
+            </property>
+            <property name="buddy">
+             <cstring>jumpDistanceSpinBox</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="6" column="1">
+           <widget class="QSpinBox" name="jumpDistanceSpinBox">
+            <property name="singleStep">
+             <number>5</number>
+            </property>
+            <property name="value">
+             <number>15</number>
+            </property>
+           </widget>
+          </item>
+          <item row="7" column="0">
            <widget class="QLabel" name="label_9">
             <property name="text">
              <string>Navigation speed:</string>
             </property>
            </widget>
           </item>
-          <item row="6" column="1">
+          <item row="7" column="1">
            <widget class="QSpinBox" name="navSpeedSpinBox">
             <property name="suffix">
              <string> ms</string>
             </property>
-            <property name="maximum">
-             <number>500</number>
+            <property name="singleStep">
+             <number>10</number>
             </property>
            </widget>
           </item>
-          <item row="7" column="1">
+          <item row="8" column="1">
            <widget class="QCheckBox" name="loopFoldersCheckbox">
             <property name="toolTip">
              <string>Controls whether or not qView should go back to the first item after reaching the end of a folder</string>
@@ -847,7 +849,7 @@
             </property>
            </widget>
           </item>
-          <item row="8" column="1">
+          <item row="9" column="1">
            <spacer name="horizontalSpacer_5">
             <property name="orientation">
              <enum>Qt::Orientation::Horizontal</enum>
@@ -860,24 +862,24 @@
             </property>
            </spacer>
           </item>
-          <item row="9" column="0">
+          <item row="10" column="0">
            <widget class="QLabel" name="label_4">
             <property name="text">
              <string>Slideshow direction:</string>
             </property>
            </widget>
           </item>
-          <item row="9" column="1">
+          <item row="10" column="1">
            <widget class="QComboBox" name="slideshowDirectionComboBox"/>
           </item>
-          <item row="10" column="0">
+          <item row="11" column="0">
            <widget class="QLabel" name="label_5">
             <property name="text">
              <string>Slideshow timer:</string>
             </property>
            </widget>
           </item>
-          <item row="10" column="1">
+          <item row="11" column="1">
            <widget class="QDoubleSpinBox" name="slideshowTimerSpinBox">
             <property name="suffix">
              <string> sec</string>
@@ -885,18 +887,12 @@
             <property name="decimals">
              <number>1</number>
             </property>
-            <property name="minimum">
-             <double>0.100000000000000</double>
-            </property>
-            <property name="maximum">
-             <double>999.899999999999977</double>
-            </property>
             <property name="singleStep">
              <double>0.100000000000000</double>
             </property>
            </widget>
           </item>
-          <item row="11" column="1">
+          <item row="12" column="1">
            <spacer name="horizontalSpacer_7">
             <property name="orientation">
              <enum>Qt::Orientation::Horizontal</enum>
@@ -909,24 +905,24 @@
             </property>
            </spacer>
           </item>
-          <item row="12" column="0">
+          <item row="13" column="0">
            <widget class="QLabel" name="label_10">
             <property name="text">
              <string>After deletion:</string>
             </property>
            </widget>
           </item>
-          <item row="12" column="1">
+          <item row="13" column="1">
            <widget class="QComboBox" name="afterDeletionComboBox"/>
           </item>
-          <item row="13" column="1">
+          <item row="14" column="1">
            <widget class="QCheckBox" name="askDeleteCheckbox">
             <property name="text">
              <string>&amp;Ask before deleting files</string>
             </property>
            </widget>
           </item>
-          <item row="14" column="1">
+          <item row="15" column="1">
            <spacer name="horizontalSpacer_8">
             <property name="orientation">
              <enum>Qt::Orientation::Horizontal</enum>
@@ -939,7 +935,7 @@
             </property>
            </spacer>
           </item>
-          <item row="15" column="1">
+          <item row="16" column="1">
            <widget class="QCheckBox" name="mimeContentDetectionCheckbox">
             <property name="toolTip">
              <string>Detect supported files in folder even if extension isn't recognized (may be slow with larger/network folders)</string>
@@ -949,7 +945,7 @@
             </property>
            </widget>
           </item>
-          <item row="16" column="1">
+          <item row="17" column="1">
            <widget class="QCheckBox" name="skipHiddenCheckbox">
             <property name="toolTip">
              <string>May be slow with network folders</string>
@@ -959,14 +955,14 @@
             </property>
            </widget>
           </item>
-          <item row="17" column="1">
+          <item row="18" column="1">
            <widget class="QCheckBox" name="saveRecentsCheckbox">
             <property name="text">
              <string>Save &amp;recent files</string>
             </property>
            </widget>
           </item>
-          <item row="18" column="1">
+          <item row="19" column="1">
            <widget class="QCheckBox" name="updateCheckbox">
             <property name="text">
              <string extracomment="The notifications are for new qView releases">&amp;Update notifications on startup</string>
@@ -1380,12 +1376,6 @@
                <property name="decimals">
                 <number>1</number>
                </property>
-               <property name="minimum">
-                <double>1.000000000000000</double>
-               </property>
-               <property name="maximum">
-                <double>99.000000000000000</double>
-               </property>
                <property name="singleStep">
                 <double>0.500000000000000</double>
                </property>
@@ -1434,9 +1424,6 @@
            <property name="columnCount">
             <number>2</number>
            </property>
-           <attribute name="horizontalHeaderCascadingSectionResizes">
-            <bool>true</bool>
-           </attribute>
            <attribute name="horizontalHeaderDefaultSectionSize">
             <number>120</number>
            </attribute>
