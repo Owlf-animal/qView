@@ -115,16 +115,17 @@ void QVGraphicsView::drawBackground(QPainter *painter, const QRectF &rect)
     const QRect visibleRect = imageRect.intersected(viewRect);
     painter->setWorldTransform(painter->deviceTransform().inverted());
 
-    // Squares keep a constant size on screen and are anchored to the image so they move along with it
+    // Squares keep a constant size and are fixed to the viewport rather than to the image, same as
+    // the full window checkerboard, so they stay still while the image is zoomed or moved
     const int gridSize = qRound(16 * devicePixelRatioF());
     painter->setClipRect(visibleRect);
     painter->fillRect(visibleRect, QColorConstants::White);
-    for (int iY = (visibleRect.top() - imageRect.top()) / gridSize; imageRect.top() + (iY * gridSize) <= visibleRect.bottom(); iY++)
+    for (int iY = (visibleRect.top() - viewRect.top()) / gridSize; viewRect.top() + (iY * gridSize) <= visibleRect.bottom(); iY++)
     {
-        for (int iX = (visibleRect.left() - imageRect.left()) / gridSize; imageRect.left() + (iX * gridSize) <= visibleRect.right(); iX++)
+        for (int iX = (visibleRect.left() - viewRect.left()) / gridSize; viewRect.left() + (iX * gridSize) <= visibleRect.right(); iX++)
         {
             if ((iX % 2) != (iY % 2))
-                painter->fillRect(imageRect.left() + (iX * gridSize), imageRect.top() + (iY * gridSize), gridSize, gridSize, QColor(204, 204, 204));
+                painter->fillRect(viewRect.left() + (iX * gridSize), viewRect.top() + (iY * gridSize), gridSize, gridSize, QColor(204, 204, 204));
         }
     }
 
