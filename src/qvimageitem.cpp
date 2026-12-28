@@ -164,11 +164,17 @@ QVImageItem::Detail QVImageItem::renderDetail(Document &document, const QTransfo
         // that, so stay with the pixmap if there are any. For the others it's enough to limit the size.
         const QString content = QString::fromLatin1(file.readAll());
         static const QRegularExpression filterRegex("\\bfilter\\s*[=:]\\s*[\"']?\\s*url");
-        static const QRegularExpression layerRegex("<(\\w+:)?(mask|pattern)\\b|mix-blend-mode|[^-\\w]opacity\\s*[=:]");
+        static const QRegularExpression layerRegex("<(\\w+:)?(mask|pattern)\\b|mix-blend-mode");
+        // Translucency only matters if it applies to several shapes together, so not if it's just
+        // specified for a single one. There's no telling which ones a style sheet refers to though.
+        static const QRegularExpression groupOpacityRegex("<(\\w+:)?(g|use)(?=\\s)[^>]*[^-\\w]opacity\\s*[=:]|\\{[^}]*[^-\\w]opacity\\s*:");
+        static const QRegularExpression opacityRegex("[^-\\w]opacity\\s*[=:]");
+        static const QRegularExpression markerRegex("\\bmarker(-start|-mid|-end)?\\s*[=:]");
         const bool isCompressed = content.startsWith("\x1f\x8b");
         if (filterRegex.match(content).hasMatch())
             return {};
-        document.needsSizeLimit = isCompressed || layerRegex.match(content).hasMatch();
+        document.needsSizeLimit = isCompressed || layerRegex.match(content).hasMatch() || groupOpacityRegex.match(content).hasMatch() ||
+            (markerRegex.match(content).hasMatch() && opacityRegex.match(content).hasMatch());
     }
 
     const qreal maxArea = 32 * 1000 * 1000;

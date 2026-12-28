@@ -64,6 +64,8 @@ private slots:
     void testSvgSize();
     void testSvgRedraw_data();
     void testSvgRedraw();
+    void testSvgSharpness_data();
+    void testSvgSharpness();
     void testSvgWithFilter();
     void testMultiFrameView();
     void testPixmapChangeAcrossDpi();
@@ -1088,6 +1090,53 @@ void ActionManagerTests::testSvgRedraw()
     QVERIFY(std::abs(colorAfter.red() - colorBefore.red()) <= 3);
     QVERIFY(std::abs(colorAfter.green() - colorBefore.green()) <= 3);
     QVERIFY(std::abs(colorAfter.blue() - colorBefore.blue()) <= 3);
+}
+
+void ActionManagerTests::testSvgSharpness_data()
+{
+    QTest::addColumn<QByteArray>("content");
+    QTest::addColumn<bool>("isSharp");
+
+    const QByteArray left = "<path d=\"M0 0H300V400H0z\" fill=\"red\"";
+    const QByteArray right = "<path d=\"M300 0H600V400H300z\" fill=\"blue\"";
+    QTest::newRow("opaque") << QByteArray(left + "/>" + right + "/>") << true;
+    QTest::newRow("shape opacity") << QByteArray(left + " opacity=\".6\"><title>a</title></path>" + right + " style=\"opacity:.6\"/>") << true;
+    QTest::newRow("fill opacity in group") << QByteArray("<g fill-opacity=\".6\">" + left + "/>" + right + "/></g>") << true;
+    QTest::newRow("group opacity") << QByteArray("<g opacity=\".6\">" + left + "/>" + right + "/></g>") << false;
+    QTest::newRow("use opacity") << QByteArray("<defs><g id=\"g\">" + left + "/>" + right + "/></g></defs><use href=\"#g\" opacity=\".6\"/>") << false;
+    QTest::newRow("group opacity in style sheet") << QByteArray("<style>.a{fill:red;opacity:.6}</style><g class=\"a\">" + left + "/>" + right + "/></g>") << false;
+}
+
+void ActionManagerTests::testSvgSharpness()
+{
+    QFETCH(const QByteArray, content);
+    QFETCH(const bool, isSharp);
+
+    QTemporaryDir dir;
+    MainWindow window;
+    const auto close = qScopeGuard([&] { window.close(); });
+    window.resize(700, 500);
+    window.show();
+    auto *view = window.findChild<QVGraphicsView *>();
+    QSignalSpy files(view, &QVGraphicsView::fileChanged);
+    view->loadFile(createTestSvg(dir, QSize(600, 400), content));
+    QTRY_COMPARE(files.size(), 1);
+    view->zoomAbsolute(100.0, Qv::CalculateViewportCenterPos);
+    window.grab();
+    QTRY_VERIFY(findImageItem(view)->isShowingVector());
+
+    // Count the pixels where one color blends into the other
+    const QImage image = window.grab().toImage();
+    const int y = image.height() / 2;
+    const QRgb leftColor = image.pixel(5, y);
+    const QRgb rightColor = image.pixel(image.width() - 6, y);
+    QVERIFY(qRed(leftColor) > qBlue(leftColor) + 50);
+    QVERIFY(qBlue(rightColor) > qRed(rightColor) + 50);
+    int blended = 0;
+    for (int x = 0; x < image.width(); ++x)
+        if (image.pixel(x, y) != leftColor && image.pixel(x, y) != rightColor)
+            ++blended;
+    QCOMPARE(blended <= 1, isSharp);
 }
 
 void ActionManagerTests::testSvgWithFilter()
