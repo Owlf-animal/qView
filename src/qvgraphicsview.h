@@ -70,6 +70,7 @@ public:
     void applyExpensiveScaling();
     void removeExpensiveScaling();
     void updateSvg();
+    qreal getMinOpeningZoom() const;
 
     void recalculateZoom(bool isExplicitRequest = false);
 
@@ -218,7 +219,7 @@ private:
     bool expensiveScalingAboveWindowSize {false};
     std::optional<qreal> fitZoomLimit;
     int fitOverscan {0};
-    static constexpr qreal svgMinLargerDimension {128};
+    static constexpr qreal minOpeningSize {128};
     bool zoomToCursor {true};
     bool useOneToOnePixelSizing {true};
     bool drawCheckerboardBehindImage {false};

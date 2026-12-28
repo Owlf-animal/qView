@@ -62,6 +62,8 @@ private slots:
     void testMultiPageLoops();
     void testSvgSize_data();
     void testSvgSize();
+    void testSmallImage_data();
+    void testSmallImage();
     void testSvgRedraw_data();
     void testSvgRedraw();
     void testSvgSharpness_data();
@@ -89,10 +91,10 @@ private slots:
     void testCustomCommand();
 };
 
-static QString createTestImage(const QTemporaryDir &dir, const QString &name, const QColor color)
+static QString createTestImage(const QTemporaryDir &dir, const QString &name, const QColor color, const QSize size = {32, 32})
 {
     const QString path = dir.filePath(name + ".png");
-    QImage image(32, 32, QImage::Format_RGB32);
+    QImage image(size, QImage::Format_RGB32);
     image.fill(color);
     if (!image.save(path))
         return {};
@@ -1005,6 +1007,65 @@ void ActionManagerTests::testSvgSize()
     QCOMPARE(getDisplayedSize(), QSizeF(size));
 }
 
+void ActionManagerTests::testSmallImage_data()
+{
+    QTest::addColumn<QSize>("size");
+    QTest::addColumn<int>("zoomWhenOpened");
+
+    QTest::newRow("icon") << QSize(16, 16) << 8;
+    QTest::newRow("odd size") << QSize(50, 21) << 3;
+    QTest::newRow("just too small") << QSize(127, 90) << 2;
+    QTest::newRow("exactly large enough") << QSize(20, 128) << 1;
+    QTest::newRow("normal") << QSize(300, 200) << 1;
+}
+
+void ActionManagerTests::testSmallImage()
+{
+    QFETCH(const QSize, size);
+    QFETCH(const int, zoomWhenOpened);
+
+    // Sizes are in screen pixels, so don't depend on the display's scale
+    setOption("onetoonepixelsizing", false);
+    setOption("calculatedzoommode", static_cast<int>(Qv::CalculatedZoomMode::OriginalSize));
+    const auto restore = qScopeGuard([] {
+        setOption("calculatedzoommode", static_cast<int>(Qv::CalculatedZoomMode::ZoomToFit));
+        setOption("onetoonepixelsizing", true);
+    });
+
+    // Each pixel differs from its neighbors
+    QTemporaryDir dir;
+    const QString path = dir.filePath("small.png");
+    QImage source(size, QImage::Format_RGB32);
+    for (int y = 0; y < size.height(); ++y)
+        for (int x = 0; x < size.width(); ++x)
+            source.setPixelColor(x, y, QColor((x * 83) % 256, (y * 57) % 256, (x + y) % 2 ? 255 : 0));
+    QVERIFY(source.save(path));
+
+    MainWindow window;
+    const auto close = qScopeGuard([&] { window.close(); });
+    window.resize(700, 500);
+    window.show();
+    auto *view = window.findChild<QVGraphicsView *>();
+    QSignalSpy files(view, &QVGraphicsView::fileChanged);
+    view->loadFile(path);
+    QTRY_COMPARE(files.size(), 1);
+    QCOMPARE(view->getZoomLevel(), static_cast<qreal>(zoomWhenOpened));
+
+    // Every pixel is shown as a block in exactly its own color. Wait for the delayed scaling too.
+    QTest::qWait(150);
+    if (window.devicePixelRatioF() == 1.0)
+    {
+        const QImage image = window.grab().toImage().convertToFormat(QImage::Format_RGB32);
+        const QPoint topLeft = view->viewport()->mapTo(&window, view->mapFromScene(findImageItem(view)->sceneBoundingRect().topLeft()));
+        const QImage shown = image.copy(QRect(topLeft, size * zoomWhenOpened));
+        QCOMPARE(shown, source.scaled(size * zoomWhenOpened, Qt::IgnoreAspectRatio, Qt::FastTransformation));
+    }
+
+    // Can still be shown at its original size when asked to
+    view->setCalculatedZoomMode(Qv::CalculatedZoomMode::OriginalSize);
+    QCOMPARE(view->getZoomLevel(), 1.0);
+}
+
 void ActionManagerTests::testSvgRedraw_data()
 {
     QTest::addColumn<QByteArray>("groupAttributes");
@@ -1253,7 +1314,8 @@ void ActionManagerTests::testPixmapChangeAcrossDpi()
     window.show();
     const auto closeWindow = qScopeGuard([&window] { window.close(); });
     QSignalSpy files(&view, &QVGraphicsView::fileChanged);
-    view.loadFile(createTestImage(dir, "dpi", Qt::red));
+    // Large enough for smooth scaling to be used
+    view.loadFile(createTestImage(dir, "dpi", Qt::red, QSize(300, 300)));
     QTRY_COMPARE(files.size(), 1);
     view.setCalculatedZoomMode(Qv::CalculatedZoomMode::ZoomToFit);
     const qreal originalZoom = view.getZoomLevel();

@@ -1045,14 +1045,13 @@ void QVGraphicsView::recalculateZoom(const bool isExplicitRequest)
         break;
     }
 
-    // Enlarging an SVG doesn't make it blurry, so don't open icons too small to make out. Whole
-    // multiples keep the edges of icons that were designed on a pixel grid sharp.
-    const qreal svgMinZoom = getCurrentFileDetails().isSvg ? qMax(std::ceil(svgMinLargerDimension / qMax(imageSize.width(), imageSize.height())), 1.0) : 1.0;
+    // Don't open images too small to make out, unless their original size was asked for
+    const qreal minOpeningZoom = getMinOpeningZoom();
     if (calculatedZoomMode == Qv::CalculatedZoomMode::OriginalSize && !isExplicitRequest)
-        targetRatio = svgMinZoom;
+        targetRatio = minOpeningZoom;
 
-    if (fitZoomLimit.has_value() && targetRatio > qMax(fitZoomLimit.value(), svgMinZoom))
-        targetRatio = qMax(fitZoomLimit.value(), svgMinZoom);
+    if (fitZoomLimit.has_value() && targetRatio > qMax(fitZoomLimit.value(), minOpeningZoom))
+        targetRatio = qMax(fitZoomLimit.value(), minOpeningZoom);
 
     zoomAbsolute(targetRatio, {}, true);
 }
@@ -1180,8 +1179,20 @@ void QVGraphicsView::fitOrConstrainImage()
         scrollHelper->constrain(true);
 }
 
+qreal QVGraphicsView::getMinOpeningZoom() const
+{
+    // Whole multiples because then all pixels are enlarged equally. The same goes for the grid that
+    // vector icons are usually designed on.
+    const QSizeF imageSize = getEffectiveOriginalSize();
+    return qMax(std::ceil(minOpeningSize / qMax(imageSize.width(), imageSize.height())), 1.0);
+}
+
 bool QVGraphicsView::isSmoothScalingRequested() const
 {
+    // Smoothing would leave nothing but a blur of images that are as small as an icon
+    if (zoomLevel > 1.0 && getCurrentFileDetails().isPixmapLoaded && !getCurrentFileDetails().isSvg && getMinOpeningZoom() > 1.0)
+        return false;
+
     return smoothScalingMode != Qv::SmoothScalingMode::Disabled &&
         (!smoothScalingLimit.has_value() || zoomLevel < smoothScalingLimit.value());
 }
