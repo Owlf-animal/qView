@@ -22,6 +22,7 @@ SOURCES += \
     $$PWD/qvwelcomedialog.cpp \
     $$PWD/qvinfodialog.cpp \
     $$PWD/qvimagecore.cpp \
+    $$PWD/qvimageitem.cpp \
     $$PWD/qvimageloader.cpp \
     $$PWD/qvmovie.cpp \
     $$PWD/qvshortcutdialog.cpp \
@@ -55,6 +56,7 @@ HEADERS += \
     $$PWD/qvwelcomedialog.h \
     $$PWD/qvinfodialog.h \
     $$PWD/qvimagecore.h \
+    $$PWD/qvimageitem.h \
     $$PWD/qvimageloader.h \
     $$PWD/qvmovie.h \
     $$PWD/qvshortcutdialog.h \

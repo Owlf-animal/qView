@@ -10,6 +10,7 @@
 #include <QSettings>
 #include <QMessageBox>
 #include <QtMath>
+#include <cmath>
 #include <QGestureEvent>
 #include <QNativeGestureEvent>
 #include <QScrollBar>
@@ -59,7 +60,7 @@ QVGraphicsView::QVGraphicsView(QWidget *parent) : QGraphicsView(parent)
     hideCursorTimer->setInterval(1000);
     connect(hideCursorTimer, &QTimer::timeout, this, [this]{setCursorVisible(false);});
 
-    loadedPixmapItem = new QGraphicsPixmapItem();
+    loadedPixmapItem = new QVImageItem();
     scene->addItem(loadedPixmapItem);
 
     // Connect to settings signal
@@ -109,7 +110,7 @@ void QVGraphicsView::drawBackground(QPainter *painter, const QRectF &rect)
 
     // Work in physical pixels so that the edges line up exactly with those of the image. With
     // fractional display scaling, logical pixels would leave a thin line sticking out.
-    const QRect imageRect = painter->deviceTransform().mapRect(loadedPixmapItem->sceneBoundingRect()).toRect();
+    const QRect imageRect = QVImageItem::snapToPixels(painter->deviceTransform().mapRect(loadedPixmapItem->sceneBoundingRect()));
     painter->resetTransform();
     const QRect viewRect = painter->deviceTransform().mapRect(QRectF(viewport()->rect())).toRect();
     const QRect visibleRect = imageRect.intersected(viewRect);
@@ -764,6 +765,7 @@ void QVGraphicsView::postLoad()
 
     // Set the pixmap to the new image and reset the transform's scale to a known value
     removeExpensiveScaling();
+    updateSvg();
 
     // If we have a content rect for the prior pixmap, scroll the new pixmap to align their centers
     if (lastImageContentRect.isValid())
@@ -902,7 +904,7 @@ void QVGraphicsView::setCalculatedZoomMode(const std::optional<Qv::CalculatedZoo
     }
     else if (calculatedZoomMode.has_value())
     {
-        recalculateZoom();
+        recalculateZoom(!isNavigating);
     }
 
     emit calculatedZoomModeChanged();
@@ -927,7 +929,7 @@ void QVGraphicsView::applyExpensiveScaling()
         return;
 
     // Calculate scaled resolution
-    const QSizeF mappedSizeF = QSizeF(getCurrentFileDetails().loadedPixmapSize) * zoomLevel * appliedDpiAdjustment * devicePixelRatioF();
+    const QSizeF mappedSizeF = QSizeF(getCurrentFileDetails().baseImageSize) * zoomLevel * appliedDpiAdjustment * devicePixelRatioF();
     const QSize mappedSize = mappedSizeF.toSize().expandedTo(QSize(1, 1));
 
     // Set image to scaled version
@@ -953,9 +955,17 @@ void QVGraphicsView::removeExpensiveScaling()
     appliedExpensiveScaleZoomLevel = 0.0;
 }
 
+void QVGraphicsView::updateSvg()
+{
+    const auto &fileDetails = getCurrentFileDetails();
+    loadedPixmapItem->setSvg(fileDetails.isSvg ? fileDetails.fileInfo.absoluteFilePath() : QString(), fileDetails.targetColorSpace);
+}
+
 void QVGraphicsView::pixmapChanged()
 {
     loadedPixmapItem->setPixmap(imageCore.getLoadedPixmap());
+    if (getCurrentFileDetails().isSvg)
+        updateSvg();
 
     if (isExpensiveScalingRequested())
         applyExpensiveScaling();
@@ -972,7 +982,7 @@ void QVGraphicsView::pageSizeChanged()
         applyExpensiveScaling();
 }
 
-void QVGraphicsView::recalculateZoom()
+void QVGraphicsView::recalculateZoom(const bool isExplicitRequest)
 {
     if (!getCurrentFileDetails().isPixmapLoaded || !calculatedZoomMode.has_value())
         return;
@@ -1035,8 +1045,14 @@ void QVGraphicsView::recalculateZoom()
         break;
     }
 
-    if (fitZoomLimit.has_value() && targetRatio > fitZoomLimit.value())
-        targetRatio = fitZoomLimit.value();
+    // Enlarging an SVG doesn't make it blurry, so don't open icons too small to make out. Whole
+    // multiples keep the edges of icons that were designed on a pixel grid sharp.
+    const qreal svgMinZoom = getCurrentFileDetails().isSvg ? qMax(std::ceil(svgMinLargerDimension / qMax(imageSize.width(), imageSize.height())), 1.0) : 1.0;
+    if (calculatedZoomMode == Qv::CalculatedZoomMode::OriginalSize && !isExplicitRequest)
+        targetRatio = svgMinZoom;
+
+    if (fitZoomLimit.has_value() && targetRatio > qMax(fitZoomLimit.value(), svgMinZoom))
+        targetRatio = qMax(fitZoomLimit.value(), svgMinZoom);
 
     zoomAbsolute(targetRatio, {}, true);
 }
@@ -1183,7 +1199,7 @@ bool QVGraphicsView::isExpensiveScalingRequested() const
 
 QSizeF QVGraphicsView::getEffectiveOriginalSize() const
 {
-    return getUnspecializedTransform().mapRect(QRectF(QPoint(), getCurrentFileDetails().loadedPixmapSize)).size() * getDpiAdjustment();
+    return getUnspecializedTransform().mapRect(QRectF(QPoint(), getCurrentFileDetails().baseImageSize)).size() * getDpiAdjustment();
 }
 
 LogicalPixelFitter QVGraphicsView::getPixelFitter() const
@@ -1222,7 +1238,7 @@ QRect QVGraphicsView::getContentRect() const
     // which introduces a rounding error to begin with, and even worse, the error will be magnified if we're in the
     // the process of zooming in and haven't re-applied the expensive scaling yet. If that's the case, callers need
     // to know what the content rect will be once the dust settles rather than what's being temporarily displayed.
-    const QSizeF pixmapSize = getCurrentFileDetails().loadedPixmapSize;
+    const QSizeF pixmapSize = getCurrentFileDetails().baseImageSize;
     const QRectF pixmapBoundingRect = QRectF(QPoint(), pixmapSize);
     const qreal pixmapScale = zoomLevel * appliedDpiAdjustment;
     const QTransform pixmapTransform = normalizeTransformOrigin(getUnspecializedTransform().scale(pixmapScale, pixmapScale), pixmapSize);
@@ -1278,7 +1294,8 @@ qreal QVGraphicsView::getDpiAdjustment() const
     // example with 1:1 pixel sizing @ 100% zoom, the transform's scale must be set to the
     // inverted value. Pre-inverting it here helps keep things consistent, e.g. so that the
     // content rect calculation has the same error that will happen during painting.
-    return useOneToOnePixelSizing ? 1.0 / devicePixelRatioF() : 1.0;
+    // SVGs aren't made of pixels to begin with, so show them as large as other programs would.
+    return useOneToOnePixelSizing && !getCurrentFileDetails().isSvg ? 1.0 / devicePixelRatioF() : 1.0;
 }
 
 void QVGraphicsView::handleDpiAdjustmentChange()

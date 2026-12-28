@@ -3,6 +3,7 @@
 
 #include "qvnamespace.h"
 #include "qvimagecore.h"
+#include "qvimageitem.h"
 #include "axislocker.h"
 #include "logicalpixelfitter.h"
 #include "scrollhelper.h"
@@ -68,8 +69,9 @@ public:
 
     void applyExpensiveScaling();
     void removeExpensiveScaling();
+    void updateSvg();
 
-    void recalculateZoom();
+    void recalculateZoom(bool isExplicitRequest = false);
 
     void centerImage();
 
@@ -209,13 +211,14 @@ private slots:
     void postLoad();
 
 private:
-    QGraphicsPixmapItem *loadedPixmapItem;
+    QVImageItem *loadedPixmapItem;
 
     Qv::SmoothScalingMode smoothScalingMode {Qv::SmoothScalingMode::Disabled};
     std::optional<qreal> smoothScalingLimit;
     bool expensiveScalingAboveWindowSize {false};
     std::optional<qreal> fitZoomLimit;
     int fitOverscan {0};
+    static constexpr qreal svgMinLargerDimension {128};
     bool zoomToCursor {true};
     bool useOneToOnePixelSizing {true};
     bool drawCheckerboardBehindImage {false};

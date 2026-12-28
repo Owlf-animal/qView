@@ -8,6 +8,7 @@
 #include <QSignalSpy>
 #include <QSettings>
 #include <QTemporaryDir>
+#include <QSvgRenderer>
 #include <QThreadPool>
 #include <QScopeGuard>
 #include <QMessageBox>
@@ -56,6 +57,14 @@ class ActionManagerTests : public QObject
     Q_OBJECT
 
 private slots:
+    // These change settings, so they come first and close their windows. A window that's destroyed
+    // without being closed leaves its actions tracked, which can't be updated anymore.
+    void testMultiPageLoops();
+    void testSvgSize_data();
+    void testSvgSize();
+    void testSvgRedraw_data();
+    void testSvgRedraw();
+    void testSvgWithFilter();
     void testMultiFrameView();
     void testPixmapChangeAcrossDpi();
     void testClonedActionsUntracked();
@@ -339,7 +348,6 @@ void ImageLoaderTests::testMultiFrameCore()
     QTRY_COMPARE(files.size(), 2);
     QCOMPARE(core.getCurrentFileDetails().frameNumber, 1);
     QCOMPARE(core.getCurrentFileDetails().baseImageSize, QSize(32, 24));
-    QCOMPARE(core.getCurrentFileDetails().loadedPixmapSize, QSize(32, 24));
     { // Release the reader's file handle before testing deletion on Windows.
         QImageReader reader(path);
         reader.setAutoTransform(true);
@@ -887,6 +895,218 @@ void ImageLoaderTests::testImageLoaderDestructionDuringLoad()
     QCoreApplication::processEvents();
 
     QCOMPARE(startedPaths, QStringList {target});
+}
+
+static void setOption(const QString &key, const QVariant &value)
+{
+    QSettings().setValue("options/" + key, value);
+    qvApp->getSettingsManager().loadSettings();
+}
+
+static QString createTestSvg(const QTemporaryDir &dir, const QSize size, const QByteArray &content)
+{
+    QFile file(dir.filePath("test.svg"));
+    if (!file.open(QIODevice::WriteOnly))
+        return {};
+    file.write(QStringLiteral("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%1\" height=\"%2\" viewBox=\"0 0 %1 %2\">").arg(size.width()).arg(size.height()).toLatin1());
+    file.write(content + "</svg>");
+    return file.fileName();
+}
+
+static QVImageItem *findImageItem(const QVGraphicsView *view)
+{
+    for (QGraphicsItem *item : view->scene()->items())
+        if (auto *imageItem = dynamic_cast<QVImageItem *>(item))
+            return imageItem;
+    return nullptr;
+}
+
+// How much two images differ at most in places where the expected one is a flat color. Edges are
+// allowed to differ because they're blurry until the image has been redrawn.
+static int maxDifferenceInFlatAreas(const QImage &actual, const QImage &expected, const QRect &rect)
+{
+    int result = 0;
+    for (int y = rect.top() + 12; y <= rect.bottom() - 12; ++y)
+    {
+        for (int x = rect.left() + 12; x <= rect.right() - 12; ++x)
+        {
+            const QRgb e = expected.pixel(x, y);
+            bool isFlat = true;
+            for (int dy = -12; dy <= 12 && isFlat; dy += 3)
+                for (int dx = -12; dx <= 12 && isFlat; dx += 3)
+                    isFlat = expected.pixel(x + dx, y + dy) == e;
+            if (!isFlat)
+                continue;
+            const QRgb a = actual.pixel(x, y);
+            result = std::max({result, std::abs(qRed(a) - qRed(e)), std::abs(qGreen(a) - qGreen(e)), std::abs(qBlue(a) - qBlue(e))});
+        }
+    }
+    return result;
+}
+
+void ActionManagerTests::testMultiPageLoops()
+{
+    setOption("loopmultipageimages", true);
+    const auto restore = qScopeGuard([] { setOption("loopmultipageimages", false); });
+
+    QTemporaryDir dir;
+    MainWindow window;
+    const auto close = qScopeGuard([&] { window.close(); });
+    window.show();
+    auto *view = window.findChild<QVGraphicsView *>();
+    QSignalSpy files(view, &QVGraphicsView::fileChanged);
+    view->loadFile(createTestTiff(dir));
+    QTRY_COMPARE(files.size(), 1);
+    QVERIFY(view->getCurrentFileDetails().isMovieLoaded);
+    QTRY_COMPARE(view->getCurrentFileDetails().frameNumber, 1);
+    QCOMPARE(view->getCurrentFileDetails().baseImageSize, QSize(32, 24));
+    QTRY_COMPARE(view->getCurrentFileDetails().frameNumber, 0);
+    QCOMPARE(view->getCurrentFileDetails().baseImageSize, QSize(16, 12));
+}
+
+void ActionManagerTests::testSvgSize_data()
+{
+    QTest::addColumn<QSize>("size");
+    QTest::addColumn<qreal>("zoomWhenOpened");
+
+    QTest::newRow("normal") << QSize(400, 300) << 1.0;
+    QTest::newRow("exactly large enough") << QSize(128, 20) << 1.0;
+    QTest::newRow("icon") << QSize(24, 24) << 6.0;
+    QTest::newRow("tall icon") << QSize(10, 60) << 3.0;
+}
+
+void ActionManagerTests::testSvgSize()
+{
+    QFETCH(const QSize, size);
+    QFETCH(const qreal, zoomWhenOpened);
+
+    setOption("calculatedzoommode", static_cast<int>(Qv::CalculatedZoomMode::OriginalSize));
+    const auto restore = qScopeGuard([] { setOption("calculatedzoommode", static_cast<int>(Qv::CalculatedZoomMode::ZoomToFit)); });
+
+    QTemporaryDir dir;
+    MainWindow window;
+    const auto close = qScopeGuard([&] { window.close(); });
+    window.show();
+    auto *view = window.findChild<QVGraphicsView *>();
+    QSignalSpy files(view, &QVGraphicsView::fileChanged);
+    view->loadFile(createTestSvg(dir, size, "<rect width=\"9\" height=\"9\"/>"));
+    QTRY_COMPARE(files.size(), 1);
+    QCOMPARE(view->getCurrentFileDetails().baseImageSize, size);
+    QCOMPARE(view->getZoomLevel(), zoomWhenOpened);
+    const QVImageItem *item = findImageItem(view);
+    const auto getDisplayedSize = [&] { return item->deviceTransform(view->viewportTransform()).mapRect(item->boundingRect()).size(); };
+    QCOMPARE(getDisplayedSize(), QSizeF(size) * zoomWhenOpened);
+
+    // Can still be shown at its true size when asked to
+    view->setCalculatedZoomMode(Qv::CalculatedZoomMode::OriginalSize);
+    QCOMPARE(view->getZoomLevel(), 1.0);
+    QCOMPARE(getDisplayedSize(), QSizeF(size));
+}
+
+void ActionManagerTests::testSvgRedraw_data()
+{
+    QTest::addColumn<QByteArray>("groupAttributes");
+
+    QTest::newRow("plain") << QByteArray();
+    QTest::newRow("group opacity") << QByteArray(" opacity=\"0.6\"");
+}
+
+void ActionManagerTests::testSvgRedraw()
+{
+    QFETCH(const QByteArray, groupAttributes);
+
+    QTemporaryDir dir;
+    QByteArray content = "<g" + groupAttributes + ">";
+    for (int i = 0; i < 40; ++i)
+        content += QStringLiteral("<rect x=\"%1\" y=\"%2\" width=\"70\" height=\"45\" fill=\"%3\" fill-opacity=\"0.5\"/>")
+            .arg((i * 97) % 540).arg((i * 61) % 340).arg(QColor::fromHsv((i * 47) % 360, 200, 220).name()).toLatin1();
+    content += "<rect x=\"200\" y=\"150\" width=\"200\" height=\"100\" fill=\"#3060c0\"/></g>";
+    const QString path = createTestSvg(dir, QSize(600, 400), content);
+
+    MainWindow window;
+    const auto close = qScopeGuard([&] { window.close(); });
+    window.resize(700, 500);
+    window.show();
+    auto *view = window.findChild<QVGraphicsView *>();
+    QSignalSpy files(view, &QVGraphicsView::fileChanged);
+    view->loadFile(path);
+    QTRY_COMPARE(files.size(), 1);
+    QVImageItem *item = findImageItem(view);
+    QVERIFY(item);
+
+    // Each step is checked right after the change, when only what was drawn before is available,
+    // and again after the image has been redrawn
+    QSvgRenderer renderer(path);
+    const auto checkStep = [&](const char *name, const std::function<void()> &change) {
+        change();
+        const QImage before = window.grab().toImage().convertToFormat(QImage::Format_RGB32);
+        QTRY_VERIFY2(item->isShowingVector(), name);
+        const QImage after = window.grab().toImage().convertToFormat(QImage::Format_RGB32);
+        QVERIFY2(item->isShowingVector(), name);
+
+        const qreal dpr = window.devicePixelRatioF();
+        QImage expected(after.size(), QImage::Format_RGB32);
+        expected.fill(QColor(qvApp->getSettingsManager().getString("bgcolor")));
+        QPainter painter(&expected);
+        const QPoint viewPos = view->viewport()->mapTo(&window, QPoint());
+        painter.setTransform(item->deviceTransform(view->viewportTransform()) * QTransform::fromTranslate(viewPos.x(), viewPos.y()) * QTransform::fromScale(dpr, dpr));
+        renderer.render(&painter, item->boundingRect());
+        painter.end();
+
+        const QRect viewRect = QRectF(QPointF(viewPos) * dpr, QSizeF(view->viewport()->size()) * dpr).toRect().intersected(after.rect());
+        const int differenceAfter = maxDifferenceInFlatAreas(after, expected, viewRect);
+        const int differenceBefore = maxDifferenceInFlatAreas(before, expected, viewRect);
+        QVERIFY2(differenceAfter <= 3, qPrintable(QStringLiteral("%1, redrawn: %2").arg(name).arg(differenceAfter)));
+        QVERIFY2(differenceBefore <= 4, qPrintable(QStringLiteral("%1, before: %2").arg(name).arg(differenceBefore)));
+    };
+
+    const auto scroll = [&](const int x, const int y) {
+        view->horizontalScrollBar()->setValue(view->horizontalScrollBar()->value() + x);
+        view->verticalScrollBar()->setValue(view->verticalScrollBar()->value() + y);
+    };
+    checkStep("open", [] {});
+    checkStep("zoom in", [&] { view->zoomAbsolute(7.3, Qv::CalculateViewportCenterPos); });
+    checkStep("scroll", [&] { scroll(83, -57); });
+    checkStep("scroll far", [&] { scroll(-900, 700); });
+    checkStep("zoom in more", [&] { view->zoomAbsolute(9.1, Qv::CalculateViewportCenterPos); });
+    checkStep("rotate", [&] { view->rotateImage(90); });
+    checkStep("mirror", [&] { view->mirrorImage(); });
+    checkStep("zoom out", [&] { view->zoomAbsolute(2.2, Qv::CalculateViewportCenterPos); });
+    checkStep("resize window", [&] { window.resize(520, 560); });
+
+    // At this size Qt would leave out the group instead of drawing it, unless we limit its size. It
+    // would do the same in the expected image, so check that the color in the center stays the same.
+    view->centerImage();
+    const QPoint center = QPointF(QPointF(view->viewport()->mapTo(&window, view->viewport()->rect().center())) * window.devicePixelRatioF()).toPoint();
+    const QColor background(qvApp->getSettingsManager().getString("bgcolor"));
+    const QColor colorBefore = window.grab().toImage().pixelColor(center);
+    QVERIFY(colorBefore.rgb() != background.rgb());
+    view->zoomAbsolute(100.0, Qv::CalculateViewportCenterPos);
+    window.grab();
+    QTRY_VERIFY(item->isShowingVector());
+    const QColor colorAfter = window.grab().toImage().pixelColor(center);
+    QVERIFY(std::abs(colorAfter.red() - colorBefore.red()) <= 3);
+    QVERIFY(std::abs(colorAfter.green() - colorBefore.green()) <= 3);
+    QVERIFY(std::abs(colorAfter.blue() - colorBefore.blue()) <= 3);
+}
+
+void ActionManagerTests::testSvgWithFilter()
+{
+    QTemporaryDir dir;
+    MainWindow window;
+    const auto close = qScopeGuard([&] { window.close(); });
+    window.show();
+    auto *view = window.findChild<QVGraphicsView *>();
+    QSignalSpy files(view, &QVGraphicsView::fileChanged);
+    view->loadFile(createTestSvg(dir, QSize(200, 100), "<filter id=\"f\"><feGaussianBlur stdDeviation=\"5\"/></filter><rect x=\"20\" y=\"20\" width=\"160\" height=\"60\" fill=\"red\" filter=\"url(#f)\"/>"));
+    QTRY_COMPARE(files.size(), 1);
+
+    // Too slow to redraw, so this stays with the rasterized image
+    QTest::qWait(300);
+    QVERIFY(!findImageItem(view)->isShowingVector());
+    const QImage image = window.grab().toImage();
+    QVERIFY(image.pixelColor(image.rect().center()).red() > 200);
+    QVERIFY(image.pixelColor(image.rect().center()).green() < 60);
 }
 
 void ActionManagerTests::testMultiFrameView()

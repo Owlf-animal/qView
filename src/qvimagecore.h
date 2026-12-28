@@ -32,7 +32,7 @@ public:
         bool isMultiFrameImage = false;
         // Invalid QSize() when no image is loaded, including load errors.
         QSize baseImageSize;
-        QSize loadedPixmapSize;
+        bool isSvg = false;
         QColorSpace targetColorSpace;
         std::optional<ErrorData> errorData;
 
@@ -72,6 +72,8 @@ public:
     const FileDetails& getCurrentFileDetails() const { return currentFileDetails; }
     bool hasFileOrPendingLoad() const { return fileOrLoadPending; }
 
+    static void handleColorSpaceConversion(QImage &image, const QColorSpace &targetColorSpace);
+
 signals:
     void pixmapChanged();
 
@@ -93,7 +95,6 @@ protected:
     void refreshDesiredImages(bool includePreloads = true);
     QColorSpace getTargetColorSpace() const;
     QColorSpace detectDisplayColorSpace() const;
-    static void handleColorSpaceConversion(QImage &image, const QColorSpace &targetColorSpace);
 
 private:
     void updateLoadedPixmap();

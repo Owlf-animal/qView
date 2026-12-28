@@ -37,7 +37,7 @@ QVImageCore::QVImageCore(QObject *parent) : QObject(parent)
     connect(&loadedMovie, &QVMovie::updated, this, [this]() {
         sourceImage = loadedMovie.currentImage();
         // Unlike the frames of an animation, the pages of a multi-page image can differ in size
-        const bool isSizeChanging = currentFileDetails.isMultiFrameImage && sourceImage.size() != currentFileDetails.loadedPixmapSize;
+        const bool isSizeChanging = currentFileDetails.isMultiFrameImage && sourceImage.size() != currentFileDetails.baseImageSize;
         if (isSizeChanging)
             emit pageSizeChanging();
         updateLoadedPixmap();
@@ -45,7 +45,6 @@ QVImageCore::QVImageCore(QObject *parent) : QObject(parent)
         {
             currentFileDetails.frameNumber = loadedMovie.currentFrameNumber();
             currentFileDetails.baseImageSize = loadedPixmap.size();
-            currentFileDetails.loadedPixmapSize = loadedPixmap.size();
         }
         if (isSizeChanging)
             emit pageSizeChanged();
@@ -181,13 +180,13 @@ void QVImageCore::loadPixmap(const ReadData &readData)
     }
 
     sourceImage = readData.image;
+    currentFileDetails.isSvg = readData.intrinsicSize.isValid();
+    currentFileDetails.baseImageSize = currentFileDetails.isSvg ? readData.intrinsicSize : sourceImage.size();
     currentFileDetails.targetColorSpace = getTargetColorSpace();
     updateLoadedPixmap();
 
     // Set file details
     currentFileDetails.isPixmapLoaded = true;
-    currentFileDetails.baseImageSize = readData.intrinsicSize.isValid() ? readData.intrinsicSize : loadedPixmap.size();
-    currentFileDetails.loadedPixmapSize = loadedPixmap.size();
 
     currentFileDetails.isMultiFrameImage = readData.isMultiFrameImage;
     currentFileDetails.frameCount = readData.frameCount;
@@ -483,6 +482,14 @@ void QVImageCore::updateLoadedPixmap()
     QImage image = sourceImage;
     handleColorSpaceConversion(image, currentFileDetails.targetColorSpace);
     loadedPixmap = QPixmap::fromImage(std::move(image));
+
+    // An SVG is rasterized at a larger size, but should still count as having its original size
+    if (currentFileDetails.isSvg)
+    {
+        const QSize pixmapSize = loadedPixmap.size();
+        const QSize baseSize = currentFileDetails.baseImageSize;
+        loadedPixmap.setDevicePixelRatio(qMax(pixmapSize.width(), pixmapSize.height()) / static_cast<qreal>(qMax(baseSize.width(), baseSize.height())));
+    }
 }
 
 QColorSpace QVImageCore::getTargetColorSpace() const
@@ -584,10 +591,10 @@ QPixmap QVImageCore::scaleExpensively(const QSize size)
     if (!currentFileDetails.isPixmapLoaded)
         return QPixmap();
 
-    if (loadedPixmap.size() == size)
-        return loadedPixmap;
-
-    return loadedPixmap.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    QPixmap result = loadedPixmap.size() == size ? loadedPixmap :
+        loadedPixmap.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    result.setDevicePixelRatio(1.0);
+    return result;
 }
 
 void QVImageCore::settingsUpdated()
