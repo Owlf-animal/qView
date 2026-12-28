@@ -75,6 +75,7 @@ public:
     static void handleColorSpaceConversion(QImage &image, const QColorSpace &targetColorSpace);
 
 signals:
+    void loadRequested();
     void pixmapChanged();
 
     void pageSizeChanging();

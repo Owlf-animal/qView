@@ -1,4 +1,5 @@
 #include "actionmanager.h"
+#include "embedsession.h"
 #include "qvapplication.h"
 #include "qvcocoafunctions.h"
 #include "openwith.h"
@@ -44,7 +45,7 @@ void ActionManager::settingsUpdated()
     auto const recentsMenus = menuCloneLibrary.values("recents");
     for (const auto &recentsMenu : recentsMenus)
     {
-        recentsMenu->menuAction()->setVisible(isSaveRecentsEnabled);
+        recentsMenu->menuAction()->setVisible(isSaveRecentsEnabled && !EmbedSession::isActive());
     }
     if (!isSaveRecentsEnabled)
         clearRecentsList();
@@ -346,6 +347,7 @@ QMenu *ActionManager::buildHelpMenu(QWidget *parent)
 
     addCloneOfAction(helpMenu, "about");
     addCloneOfAction(helpMenu, "welcome");
+    helpMenu->menuAction()->setVisible(!EmbedSession::isActive());
 
     menuCloneLibrary.insert(helpMenu->menuAction()->data().toString(), helpMenu);
     return helpMenu;
@@ -405,6 +407,10 @@ void ActionManager::loadRecentsList()
 
 void ActionManager::saveRecentsList()
 {
+    // What the host shows isn't something that the user opened in qView
+    if (EmbedSession::isActive())
+        return;
+
     QSettings settings;
     settings.beginGroup("recents");
 

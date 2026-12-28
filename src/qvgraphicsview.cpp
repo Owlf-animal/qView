@@ -1,4 +1,5 @@
 #include "qvgraphicsview.h"
+#include "embedsession.h"
 #include "qvapplication.h"
 #include "qvinfodialog.h"
 #include "qvmovie.h"
@@ -42,6 +43,7 @@ QVGraphicsView::QVGraphicsView(QWidget *parent) : QGraphicsView(parent)
     connect(&imageCore, &QVImageCore::pixmapChanged, this, &QVGraphicsView::pixmapChanged);
     connect(&imageCore, &QVImageCore::pageSizeChanging, this, &QVGraphicsView::beforeLoad);
     connect(&imageCore, &QVImageCore::pageSizeChanged, this, &QVGraphicsView::pageSizeChanged);
+    connect(&imageCore, &QVImageCore::loadRequested, this, &QVGraphicsView::loadRequested);
     connect(&imageCore, &QVImageCore::fileChanging, this, &QVGraphicsView::beforeLoad);
     connect(&imageCore, &QVImageCore::fileChanged, this, &QVGraphicsView::postLoad);
     connect(&imageCore, &QVImageCore::sortParametersChanged, this, [this]{emit sortParametersChanged();});
@@ -511,6 +513,17 @@ void QVGraphicsView::keyPressEvent(QKeyEvent *event)
             (horizontalScrollBar()->singleStep() * scrollXSmallSteps) * getRtlFlip(),
             (verticalScrollBar()->singleStep() * scrollYSmallSteps) + (verticalScrollBar()->pageStep() * scrollYLargeSteps)
         };
+        if (EmbedSession::isActive())
+        {
+            // Let the host have the key if there's nowhere to scroll to
+            const QSize contentSize = getCurrentFileDetails().isPixmapLoaded ? getContentRect().size() : QSize();
+            const QSize viewportSize = getUsableViewportRect().size();
+            if (delta.x() != 0 ? contentSize.width() <= viewportSize.width() : contentSize.height() <= viewportSize.height())
+            {
+                event->ignore();
+                return;
+            }
+        }
         scrollHelper->move(delta);
         constrainBoundsTimer->start();
         return;
@@ -1424,6 +1437,20 @@ void QVGraphicsView::settingsUpdated(const bool isInitialLoad)
     altMiddleClickAction = settingsManager.getEnum<Qv::ViewportClickAction>("viewportaltmiddleclickaction");
     middleDragAction = settingsManager.getEnum<Qv::ViewportDragAction>("viewportmiddledragaction");
     altMiddleDragAction = settingsManager.getEnum<Qv::ViewportDragAction>("viewportaltmiddledragaction");
+    if (EmbedSession::isActive())
+    {
+        // These would affect the host's window
+        for (auto *action : {&doubleClickAction, &altDoubleClickAction, &middleClickAction, &altMiddleClickAction})
+        {
+            if (*action == Qv::ViewportClickAction::ToggleTitlebarHidden)
+                *action = Qv::ViewportClickAction::None;
+        }
+        for (auto *action : {&dragAction, &altDragAction, &middleDragAction, &altMiddleDragAction})
+        {
+            if (*action == Qv::ViewportDragAction::MoveWindow)
+                *action = Qv::ViewportDragAction::None;
+        }
+    }
     verticalScrollAction = settingsManager.getEnum<Qv::ViewportScrollAction>("viewportverticalscrollaction");
     horizontalScrollAction = settingsManager.getEnum<Qv::ViewportScrollAction>("viewporthorizontalscrollaction");
     altVerticalScrollAction = settingsManager.getEnum<Qv::ViewportScrollAction>("viewportaltverticalscrollaction");

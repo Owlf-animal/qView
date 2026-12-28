@@ -1,4 +1,5 @@
 #include "qvimageloader.h"
+#include "embedsession.h"
 #include <algorithm>
 
 #include <QCoreApplication>
@@ -369,6 +370,7 @@ void QVImageLoader::startJob(const QString &absoluteFilePath)
             loader,
             weakLifetime,
             dispatchContext,
+            fileUseToken = EmbedSession::getFileUseToken(),
             absoluteFilePath,
             generation,
             targetLargestDimension,

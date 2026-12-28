@@ -138,6 +138,8 @@ void QVImageCore::loadFile(const QString &fileName, const bool isReloading, cons
     // Pause playing movie because it feels better that way
     setPaused(true);
 
+    emit loadRequested();
+
     fileOrLoadPending = true;
     preloadDebounceTimer.stop();
     loadInProgress = true;

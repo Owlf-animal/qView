@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 #include "customcommand.h"
+#include "embedsession.h"
 #include "ui_mainwindow.h"
 #include "qvapplication.h"
 #include "qvcocoafunctions.h"
@@ -372,6 +373,10 @@ MainWindow::MainWindow(QWidget *parent, const QJsonObject &windowSessionState) :
         populateOpenWithMenu(openWithFutureWatcher.result());
     });
 
+    // The host is in charge of the geometry, and qView hasn't really been launched by the user
+    if (EmbedSession::isActive())
+        return;
+
     QSettings settings;
 
     if (!sessionStateToLoad.isEmpty())
@@ -470,8 +475,11 @@ void MainWindow::closeEvent(QCloseEvent *event)
     if (qvApp->getIsSessionStateSaveRequested())
         qvApp->addClosedWindowSessionState(getSessionState(), getLastActivatedTimestamp());
 
-    QSettings settings;
-    settings.setValue("geometry", saveGeometry());
+    if (!EmbedSession::isActive())
+    {
+        QSettings settings;
+        settings.setValue("geometry", saveGeometry());
+    }
 
     qvApp->deleteFromActiveWindows(this);
     qvApp->getActionManager().untrackClonedActions(contextMenu);
@@ -544,7 +552,7 @@ void MainWindow::paintEvent(QPaintEvent *event)
             const QColor &backgroundColor = customBackgroundColor.isValid() ? customBackgroundColor : painter.background().color();
             painter.fillRect(viewportRect, backgroundColor);
 
-            if (getCurrentFileDetails().errorData.has_value())
+            if (getCurrentFileDetails().errorData.has_value() && !EmbedSession::isActive())
             {
                 const QVImageCore::ErrorData &errorData = getCurrentFileDetails().errorData.value();
                 const QString errorMessage = tr("Error occurred opening\n%3\n%2 (Error %1)").arg(QString::number(errorData.errorNum), errorData.errorString, getCurrentFileDetails().fileInfo.fileName());
@@ -606,13 +614,15 @@ void MainWindow::settingsUpdated()
 
     //bgcolor
     customBackgroundColor = settingsManager.getBoolean("bgcolorenabled") ? QColor(settingsManager.getString("bgcolor")) : QColor();
+    if (EmbedSession::getBackgroundColor().isValid())
+        customBackgroundColor = EmbedSession::getBackgroundColor();
 
     //checkerboardbackground
     checkerboardBackground = settingsManager.getBoolean("checkerboardbackground");
     checkerboardImageOnly = settingsManager.getBoolean("checkerboardimageonly");
 
     // menubarenabled
-    menuBarEnabled = settingsManager.getBoolean("menubarenabled");
+    menuBarEnabled = settingsManager.getBoolean("menubarenabled") && !EmbedSession::isActive();
 
 #ifdef COCOA_LOADED
     // titlebaralwaysdark
@@ -634,6 +644,13 @@ void MainWindow::settingsUpdated()
 
 void MainWindow::shortcutsUpdated()
 {
+    if (EmbedSession::isActive())
+    {
+        // There's no fullscreen, so leave it to the host
+        escShortcut->setKey({});
+        return;
+    }
+
     // If esc is not used in a shortcut, let it exit fullscreen
     escShortcut->setKey(Qt::Key_Escape);
 
@@ -951,7 +968,7 @@ void MainWindow::revealTitlebarBubble()
     titlebarBubbleHideTimer->stop();
     titlebarBubbleHideAnimation->stop();
 
-    const bool shouldShow = !windowTitle().isEmpty() && !slideshowTimer->isActive() && getTitlebarHidden();
+    const bool shouldShow = !windowTitle().isEmpty() && !slideshowTimer->isActive() && getTitlebarHidden() && !EmbedSession::isActive();
     if (!shouldShow)
     {
         titlebarBubble->hide();
@@ -1015,7 +1032,7 @@ void MainWindow::setTitlebarHidden(const bool shouldHide)
 
 void MainWindow::setWindowSize(const bool isReapplying, const bool isExplicitRequest)
 {
-    if (!getIsPixmapLoaded())
+    if (!getIsPixmapLoaded() || EmbedSession::isActive())
         return;
 
     //check if the program is configured to resize the window
@@ -1899,6 +1916,12 @@ void MainWindow::increaseSpeed()
 
 void MainWindow::toggleFullScreen()
 {
+    if (auto *embedSession = EmbedSession::getInstance())
+    {
+        embedSession->reportOpenWindow();
+        return;
+    }
+
     // Note: This is only triggered by the menu action, so the logic here should be kept to a minimum. Anything that
     // needs to run even if the window manager initiated the change should be triggered by QEvent::WindowStateChange.
 
@@ -1927,7 +1950,7 @@ void MainWindow::toggleFullScreen()
 
 void MainWindow::toggleWindowOnTop()
 {
-    if (!windowHandle())
+    if (!windowHandle() || EmbedSession::isActive())
         return;
 
     const bool targetValue = !getWindowOnTop();

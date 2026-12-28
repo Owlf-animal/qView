@@ -113,6 +113,7 @@ public:
     int getFitOverscan() const { return fitOverscan; }
 
 signals:
+    void loadRequested();
     void cancelSlideshow();
 
     void fileChanged(const bool isRestoringState);

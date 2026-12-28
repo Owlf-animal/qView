@@ -1,4 +1,5 @@
 #include "qvimageitem.h"
+#include "embedsession.h"
 #include "qvimagecore.h"
 #include <algorithm>
 #include <cmath>
@@ -126,7 +127,7 @@ void QVImageItem::requestDetail()
 
     document->isRendering = true;
     QThreadPool::globalInstance()->start(
-        [this, weakLifetime = std::weak_ptr<int>(lifetimeToken), document = document, toDevice = wantedToDevice, visibleRect = wantedRect]() {
+        [this, weakLifetime = std::weak_ptr<int>(lifetimeToken), document = document, toDevice = wantedToDevice, visibleRect = wantedRect, fileUseToken = EmbedSession::getFileUseToken()]() {
             Detail result = renderDetail(*document, toDevice, visibleRect);
             QMetaObject::invokeMethod(
                 QCoreApplication::instance(),

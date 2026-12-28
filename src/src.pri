@@ -10,6 +10,7 @@ win32 {
 
 SOURCES += \
     $$PWD/main.cpp \
+    $$PWD/embedsession.cpp \
     $$PWD/mainwindow.cpp \
     $$PWD/openwith.cpp \
     $$PWD/qvfileenumerator.cpp \
@@ -43,6 +44,7 @@ win32:!CONFIG(NO_WIN32):SOURCES += $$PWD/qvwin32functions.cpp
 linux:!CONFIG(NO_X11):SOURCES += $$PWD/qvlinuxx11functions.cpp
 
 HEADERS += \
+    $$PWD/embedsession.h \
     $$PWD/mainwindow.h \
     $$PWD/openwith.h \
     $$PWD/qvfileenumerator.h \

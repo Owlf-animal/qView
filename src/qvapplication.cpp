@@ -1,4 +1,5 @@
 #include "qvapplication.h"
+#include "embedsession.h"
 #include "qvoptionsdialog.h"
 #include "qvcocoafunctions.h"
 #include "simplefonticonengine.h"
@@ -68,7 +69,7 @@ QVApplication::QVApplication(int &argc, char **argv) : QApplication(argc, argv)
 
     // Check for updates
     // TODO: move this to after first window show event
-    if (getSettingsManager().getBoolean("updatenotifications"))
+    if (getSettingsManager().getBoolean("updatenotifications") && !EmbedSession::isActive())
         updateChecker.check();
 
     showMainMenuIcons = getSettingsManager().getBoolean("mainmenuicons");
@@ -400,6 +401,20 @@ void QVApplication::openAboutDialog(QWidget *parent)
 
 void QVApplication::hideIncompatibleActions()
 {
+    if (EmbedSession::isActive())
+    {
+        // The window and the choice of files belong to the host. Hiding an action also disables its
+        // shortcuts, and every menu that gets created from now on takes that over.
+        const QStringList hostActions {
+            "newwindow", "closewindow", "closeallwindows", "quit",
+            "toggletitlebar", "windowontop", "matchimagesize",
+            "open", "openurl", "paste", "clearrecents",
+            "rename", "delete", "deletepermanent", "undo",
+            "about", "welcome"
+        };
+        for (const QString &key : hostActions)
+            actionManager.hideAllInstancesOfAction(key);
+    }
 }
 
 void QVApplication::settingsUpdated()

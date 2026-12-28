@@ -46,6 +46,8 @@ win32 {
     RC_ICONS = "dist/win/qView.ico"
     QMAKE_TARGET_COPYRIGHT = "Copyright \\251 2026 jurplel and qView contributors"
     QMAKE_TARGET_DESCRIPTION = "qView"
+    # Lets other programs tell that this can be embedded without having to start it (see docs/embedding.md)
+    QMAKE_TARGET_COMMENTS = "embed-protocol=1"
 }
 
 # macOS specific stuff

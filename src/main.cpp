@@ -1,3 +1,4 @@
+#include "embedsession.h"
 #include "mainwindow.h"
 #include "qvapplication.h"
 #ifdef Q_OS_WIN
@@ -12,6 +13,9 @@ int main(int argc, char *argv[])
     QCoreApplication::setOrganizationName("qView");
     QCoreApplication::setApplicationName("qView-JDP");
     QCoreApplication::setApplicationVersion(QString::number(VERSION));
+
+    if (const int exitCode = EmbedSession::parseCommandLine())
+        return exitCode;
 
     SettingsManager::migrateOldSettings();
 
@@ -45,6 +49,9 @@ int main(int argc, char *argv[])
     if (QApplication::style()->name() == "windows11")
         QApplication::setStyle(new QvWindows11Style(QApplication::style()));
 #endif
+
+    if (EmbedSession::isActive())
+        return EmbedSession().run();
 
     QCommandLineParser parser;
     parser.addHelpOption();
