@@ -17,3 +17,16 @@ native macOS behavior still needs testing in the app.
 If reusing a test build directory after changing compiler defines (such as
 `COCOA_LOADED`), run `make clean` before rebuilding. Regenerating the Makefile
 with qmake alone may leave objects compiled with the previous defines.
+
+# Embedding (Windows)
+
+`embedhost` is a window that qView can be embedded in, for trying it out by hand as well as for
+running the checks listed in [docs/embedding.md](../docs/embedding.md):
+
+```bat
+mkdir build\embedhost
+cd build\embedhost
+qmake ..\..\tests\embedhost\embedhost.pro
+nmake
+embedhost --auto --report report.txt path\to\qView.exe
+```

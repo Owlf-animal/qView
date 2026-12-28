@@ -1,0 +1,15 @@
+<RCC>
+    <qresource prefix="/">
+        <file>samples/animated.gif</file>
+        <file>samples/broken.jpg</file>
+        <file>samples/pages.tif</file>
+        <file>samples/photo.avif</file>
+        <file>samples/photo.exr</file>
+        <file>samples/photo.heic</file>
+        <file>samples/photo.jpg</file>
+        <file>samples/photo.psd</file>
+        <file>samples/photo.webp</file>
+        <file>samples/transparent.png</file>
+        <file>samples/vector.svg</file>
+    </qresource>
+</RCC>
