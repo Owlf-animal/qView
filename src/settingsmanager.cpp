@@ -170,6 +170,11 @@ void SettingsManager::migrateOldSettings()
     {
         settings.setValue("stickyzoom", !settings.value("navresetszoom").toBool());
     }
+
+    // Saving the options stores all of them, including those that were left at their default. So
+    // if they haven't been saved since the title bar's default changed, move on to the new default.
+    if (!settings.contains("loopmultipageimages") && settings.value("titlebarmode") == static_cast<int>(Qv::TitleBarText::Minimal))
+        settings.remove("titlebarmode");
 }
 
 void SettingsManager::copyFromOfficial()
@@ -205,7 +210,7 @@ void SettingsManager::initializeSettingsLibrary()
     settingsLibrary.insert("bgcolor", {"#212121", {}});
     settingsLibrary.insert("checkerboardbackground", {false, {}});
     settingsLibrary.insert("checkerboardimageonly", {true, {}});
-    settingsLibrary.insert("titlebarmode", enumSetting(Qv::TitleBarText::Minimal));
+    settingsLibrary.insert("titlebarmode", enumSetting(Qv::TitleBarText::Practical));
     settingsLibrary.insert("customtitlebartext", {"%z - %n", {}});
     settingsLibrary.insert("windowresizemode", enumSetting(Qv::WindowResizeMode::WhenLaunching));
     settingsLibrary.insert("aftermatchingsizemode", enumSetting(Qv::AfterMatchingSize::CenterOnPrevious));
@@ -248,7 +253,7 @@ void SettingsManager::initializeSettingsLibrary()
     settingsLibrary.insert("constraincentersmallimage", {true, {}});
     settingsLibrary.insert("disabledelayedconstraint", {false, {}});
     settingsLibrary.insert("originalsizeastoggle", {false, {}});
-    settingsLibrary.insert("autoplaymultipage", {false, {}});
+    settingsLibrary.insert("loopmultipageimages", {true, {}});
     settingsLibrary.insert("colorspaceconversion", enumSetting(Qv::ColorSpaceConversion::AutoDetect));
     // Miscellaneous
     settingsLibrary.insert("language", {"system", {}});

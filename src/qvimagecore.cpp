@@ -607,7 +607,7 @@ void QVImageCore::settingsUpdated()
 
     //multi-page auto play
     const bool oldAutoPlayMultiPage = autoPlayMultiPage;
-    autoPlayMultiPage = settingsManager.getBoolean("autoplaymultipage");
+    autoPlayMultiPage = settingsManager.getBoolean("loopmultipageimages");
     const bool needsReload = colorSpaceConversion != oldColorSpaceConversion ||
         (autoPlayMultiPage != oldAutoPlayMultiPage && currentFileDetails.isMultiFrameImage);
 

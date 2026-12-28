@@ -278,8 +278,8 @@ void QVOptionsDialog::syncSettings(bool defaults, bool makeConnections)
     syncCheckbox(ui->originalSizeAsToggleCheckbox, "originalsizeastoggle", defaults, makeConnections);
     // colorspaceconversion
     syncComboBox(ui->colorSpaceConversionComboBox, "colorspaceconversion", defaults, makeConnections);
-    // autoplaymultipage
-    syncCheckbox(ui->autoPlayMultiPageCheckbox, "autoplaymultipage", defaults, makeConnections);
+    // loopmultipageimages
+    syncCheckbox(ui->autoPlayMultiPageCheckbox, "loopmultipageimages", defaults, makeConnections);
     // language
     syncComboBox(ui->langComboBox, "language", defaults, makeConnections);
     // sortmode

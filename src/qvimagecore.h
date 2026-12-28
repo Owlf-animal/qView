@@ -111,7 +111,7 @@ private:
 
     Qv::PreloadMode preloadingMode {Qv::PreloadMode::Adjacent};
     Qv::ColorSpaceConversion colorSpaceConversion {Qv::ColorSpaceConversion::AutoDetect};
-    bool autoPlayMultiPage {false};
+    bool autoPlayMultiPage {true};
 
     int largestDimension {1920};
 

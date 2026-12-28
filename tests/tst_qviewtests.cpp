@@ -2027,6 +2027,8 @@ int main(int argc, char *argv[])
     QCoreApplication::setApplicationName("qViewTests");
     QSettings().setValue("options/colorspaceconversion", static_cast<int>(Qv::ColorSpaceConversion::SRgb));
     QSettings().setValue("options/updatenotifications", false);
+    // Most tests go through the pages of multi-page images by hand
+    QSettings().setValue("options/loopmultipageimages", false);
     QVApplication app(argc, argv);
     qRegisterMetaType<QVImageLoader::Result>();
 
